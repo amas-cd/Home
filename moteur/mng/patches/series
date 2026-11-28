@@ -46,3 +46,4 @@
 0046-totk-online-TOTK_ONLINE_DUMP-keeps-the-raw-streams-e.patch
 0047-totk-a-mod-module-s-reads-of-cntfrq_el0-answer-the-c.patch
 0048-totk-TOTK_MOD_CLOCK_RAW-leaves-a-mod-s-counter-frequ.patch
+0049-diag-a-mod-probe-also-logs-the-time-and-the-caller-a.patch

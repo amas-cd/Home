@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Anas <273038692+amas-cd@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 16:33:26 +0100
+Subject: [PATCH] diag: a mod probe also logs the time and the caller, and
+ keeps sampling
+
+After its first 300 hits a probe went silent, so a per-frame function could only be seen
+at boot. It now logs ten hits in a row out of every 1024, each with the host time (ns) and
+the link register: the cadence of the mod's per-frame update was measured in a real game
+that way (16.7 ms, steady), which cleared it as the cause of a jerky remote player.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ games/totk/runtime/loader.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/games/totk/runtime/loader.c b/games/totk/runtime/loader.c
+index 9462033d2f8ad44114778188a40fe3fab349bdfd..aaa9822769c840baee6334c76b4ef0c98d5765c5 100644
+--- a/games/totk/runtime/loader.c
++++ b/games/totk/runtime/loader.c
+@@ -591,7 +591,7 @@ static int mod_diag_trap(void *context){
+  ucontext_t *u=context;uint64_t pc=u->uc_mcontext->__ss.__pc,*x=u->uc_mcontext->__ss.__x,sp=u->uc_mcontext->__ss.__sp;
+  for(unsigned i=0;i<mod_nprobe;i++){if(mod_probe[i].pc!=pc)continue;
+   uint32_t w=mod_probe[i].insn;unsigned n=__atomic_fetch_add(&mod_probe[i].n,1,__ATOMIC_RELAXED);
+-  if(n<300){char b[1400];int k=snprintf(b,sizeof b,"[mod-probe] %s #%u",mod_probe[i].site,n+1);
++  if(n<300||(n&0x3ff)<10){char b[1500];int k=snprintf(b,sizeof b,"[mod-probe] %s #%u t=%llu lr=%llx",mod_probe[i].site,n+1,(unsigned long long)runtime_now_ns(),(unsigned long long)u->uc_mcontext->__ss.__lr);
+    for(unsigned r=0;r<29;r++)k+=snprintf(b+k,sizeof b-(size_t)k," x%u=%llx",r,(unsigned long long)x[r]);
+    k+=snprintf(b+k,sizeof b-(size_t)k," sp:");
+    for(unsigned j=0;j<10;j++){uint64_t v;memcpy(&v,(void *)(uintptr_t)(sp+8*j),8);k+=snprintf(b+k,sizeof b-(size_t)k," %llx",(unsigned long long)v);}
