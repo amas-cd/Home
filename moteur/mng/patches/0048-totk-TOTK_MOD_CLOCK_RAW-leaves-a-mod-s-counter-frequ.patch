@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Anas <273038692+amas-cd@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 16:13:15 +0100
+Subject: [PATCH] totk: TOTK_MOD_CLOCK_RAW leaves a mod's counter-frequency
+ reads as they were
+
+A switch to compare a mod with and without the 19.2 MHz answer, in the same build:
+that is how a jerky remote player was traced to the test client and not to the clock.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ games/totk/runtime/loader.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/games/totk/runtime/loader.c b/games/totk/runtime/loader.c
+index 7581fd42bb34f24cebe45414c2e7b2da7cb8b23c..9462033d2f8ad44114778188a40fe3fab349bdfd 100644
+--- a/games/totk/runtime/loader.c
++++ b/games/totk/runtime/loader.c
+@@ -913,7 +913,7 @@ int main(int argc,char **argv) {
+  for(unsigned i=0;i<NM;i++)map_module(&modules[i],argv[1]);
+  for(unsigned i=0;i<NM;i++)relocate(&modules[i]);
+ #if !TARGET_OS_IPHONE
+- for(unsigned i=0;i<NM;i++)mod_counter_frequency(&modules[i]);
++ if(!getenv("TOTK_MOD_CLOCK_RAW"))for(unsigned i=0;i<NM;i++)mod_counter_frequency(&modules[i]);
+  mod_diag_install();
+ #endif
+  rtld_module_list();
