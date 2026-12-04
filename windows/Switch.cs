@@ -377,7 +377,7 @@ public static class Construction
         var besoin = Taille(c.Dump) + c.Ajouts.Sum(Taille) + (3L << 30) - deja;
         return libre >= besoin ? null : $"Pas assez de place sur le disque {disque} : il faut encore {Go(besoin)} libres, il en reste {Go(libre)}. Libère de la place, puis choisis Reprendre";
     }
-    static string Raison(string journal, string derniere)
+    public static string Raison(string journal, string derniere)
     {
         try
         {

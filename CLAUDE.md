@@ -184,6 +184,14 @@ SwiftUI n'existe pas sur Windows : `windows/` est une deuxième app, en C# avec 
   (`depot=`) ; s'il ne répond pas, Home retombe sur l'officiel, sans la souris. Le clavier de ScarletNX suit déjà la position des
   touches (ZQSD sur AZERTY = WASD). Sur Mac, les mêmes réglages (sensibilité, axe inversé) sont dans Réglages du jeu
   (`TOTK_MOUSE_SENSITIVITY`, `TOTK_MOUSE_INVERT_Y`). Jamais essayé avec un vrai jeu.
+- **Sauvegarde Ryujinx** (`Sauvegardes.cs`) : au premier lancement d'un jeu Switch, Home cherche sa sauvegarde dans `%APPDATA%\Ryujinx`
+  (l'index `bis/system/save/8000000000000000/0/imkvdb.arc` relie le numéro de titre au dossier `bis/user/save/<numéro>/0`) et demande
+  une fois « Reprendre ta sauvegarde ? ». Oui : copiée dans `save/user.<uid>/<titre>/0` de ScarletNX (uid lu dans `users/users.ini`),
+  une partie déjà là mise de côté dans `sauvegardes/`. Aussi dans Options → Sauvegarde Ryujinx. Scénario `ryujinx` avec
+  `HOME_RYUJINX=<dossier>`. Essayé avec un faux dossier écrit d'après le format connu, jamais avec un vrai Ryujinx.
+- **Un jeu Switch qui ne démarre pas** : ce que le moteur écrit va dans `log/jeu-<titre>.log` ; s'il s'arrête sur une erreur dans les
+  deux premières minutes, Home ouvre « Le jeu n'a pas démarré » avec la raison (`OuvrirPasDemarre`). Avant de construire, Home vérifie
+  la place libre (`Construction.PlaceManquante`).
 - **Pas sur Windows** : SMO Online, GameBanana, capture, la barre de volume du haut, choix des images dans Home (un fichier à la place).
 - **Premier lancement**, dans l'ordre du Mac, chaque étape à valider : `BienvenueVue` (recopie de `BienvenueView` : trois cartes
   Tout / Nintendo / PC, « Commencer », « Ignorer » discret) ; « Clés de la console » (`MenusSwitch.AccueilCles` : « Recherche… », puis
@@ -229,6 +237,7 @@ SwiftUI n'existe pas sur Windows : `windows/` est une deuxième app, en C# avec 
 | `ANIMATIONS.md` | La fiche des animations de l'app Mac (courbes, durées, distances) : la référence de `Vues.cs` et `VuesMenus.cs` |
 | `EnJeu.cs` | Le menu en jeu : `SonJeu` (volume du jeu), `JoueursEnLigne`, la partie de `Bibliotheque` qui le conduit, `VueRapide`, `FenetreRapide` |
 | `Discord.cs` | La présence Discord, comme `Discord` sur Mac : tube nommé `discord-ipc-0…9`, même identifiant d'application, « Dans le menu » ou le jeu en cours ; l'adresse d'une jaquette est gardée dans `couverture.url`. `HOME_DISCORD=1` l'active aussi en démonstration |
+| `Sauvegardes.cs` | `SauvegardeRyujinx` : trouver la sauvegarde Ryujinx d'un jeu et la reprendre dans ScarletNX |
 | `Manette.cs` | `Manette` (XInput), `Sons` (les .wav de `app/sons`), `Systeme` (processus d'un dossier, Corbeille) |
 | `MiseAJour.cs` | Mise à jour de Home depuis les releases de amas-cd/Home |
 | `Programme.cs` | `Fenetre` : plein écran, échelle depuis 1920 de large, clavier, scénarios de test |

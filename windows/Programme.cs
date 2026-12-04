@@ -128,6 +128,21 @@ sealed class Fenetre : Window
                     lib.Recharger("construction:essai"); if (lib.Courant is { } jc) MenusSwitch.Chantier(lib, jc);
                     break;
                 }
+                case "ryujinx":
+                {   // un faux dossier Ryujinx (HOME_RYUJINX) avec une sauvegarde de TotK, et un joueur ScarletNX : la question du premier lancement
+                    var ryu = Environment.GetEnvironmentVariable("HOME_RYUJINX"); if (ryu == null) break;
+                    var index = Path.Combine(ryu, "bis", "system", "save", "8000000000000000", "0"); Directory.CreateDirectory(index);
+                    var arc = new List<byte>(); arc.AddRange("IMKV"u8.ToArray()); arc.AddRange(new byte[4]); arc.AddRange(BitConverter.GetBytes(1));
+                    var cle = new byte[0x40]; BitConverter.GetBytes(0x0100F2C0115B6000UL).CopyTo(cle, 0); cle[0x20] = 1;
+                    var valeur = new byte[0x40]; BitConverter.GetBytes(0x2aUL).CopyTo(valeur, 0);
+                    arc.AddRange("IMEN"u8.ToArray()); arc.AddRange(BitConverter.GetBytes(0x40)); arc.AddRange(BitConverter.GetBytes(0x40)); arc.AddRange(cle); arc.AddRange(valeur);
+                    File.WriteAllBytes(Path.Combine(index, "imkvdb.arc"), arc.ToArray());
+                    var partie = Path.Combine(ryu, "bis", "user", "save", "000000000000002a", "0", "slot_00"); Directory.CreateDirectory(partie); File.WriteAllText(Path.Combine(partie, "progress.sav"), "essai");
+                    Directory.CreateDirectory(Path.Combine(Moteur.Donnees, "users")); File.WriteAllText(Path.Combine(Moteur.Donnees, "users", "users.ini"), "[user1]\nuid=5f3c0d9e8a7b41c2963e0f1a2b3c4d5e\nnickname=Player\n");
+                    var jr = new Jeu { Id = "switch:0100F2C0115B6000", Nom = "The Legend of Zelda: Tears of the Kingdom", Origine = Origine.Switch, Dossier = Path.Combine(Moteur.Donnees, "recompiled", "0100F2C0115B6000") };
+                    Journal.Ecrire("essai ryujinx : question posée = " + SauvegardeRyujinx.Proposer(lib, jr, () => Journal.Ecrire("essai ryujinx : le jeu se lancerait")));
+                    break;
+                }
                 case "souris": if (lib.Courant is { } js) MenusSwitch.Souris(lib, js); break;
                 case "mods": if (lib.Courant is { } jm) MenusSwitch.Mods(lib, jm); break;
                 case "place": MenusSwitch.LibererPlace(lib); break;

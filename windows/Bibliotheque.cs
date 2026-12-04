@@ -275,6 +275,8 @@ public sealed partial class Bibliotheque
         if (j == null) { OuvrirAjout(); return; }
         if (j.EnConstruction) { MenusSwitch.Chantier(this, j); return; }
         if (EnCours != null) return;
+        // la première fois : une sauvegarde de Ryujinx sur ce PC ? On demande avant de lancer
+        if (SauvegardeRyujinx.Proposer(this, j, () => _ = LancerJeu(j))) return;
         _ = LancerJeu(j);
     }
     async Task LancerJeu(Jeu j)
@@ -283,12 +285,13 @@ public sealed partial class Bibliotheque
         {
             string cible = j.Cible, dossier = j.Dossier;
             Son("valider"); FermerMenus();
-            Process? p = null;
+            Process? p = null; string? journalJeu = null;
             if (OperatingSystem.IsWindows())
             {
                 if (j.Origine == Origine.Switch)
                 {   // un jeu construit par ScarletNX se lance par le moteur, qui recompile de lui-même si ses mods de code ont changé
-                    var psi = new ProcessStartInfo(Moteur.Exe ?? cible) { UseShellExecute = false, WorkingDirectory = dossier };
+                    // ce que le moteur écrit est gardé : s'il s'arrête tout de suite, c'est là qu'il dit pourquoi
+                    var psi = new ProcessStartInfo(Moteur.Exe ?? cible) { UseShellExecute = false, WorkingDirectory = dossier, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
                     // Le jeu est nommé par son dossier, comme ScarletNX le demande pour un jeu déjà construit (driver.c, prepared_game). La
                     // forme « --game dossier », donnée jusqu'ici, était refusée (« expected a dump, -x or -r ») : aucun jeu ne démarrait.
                     // --extract-container à chaque fois : sans lui, ScarletNX retire les fichiers extraits et relit le dump d'origine.
@@ -297,7 +300,17 @@ public sealed partial class Bibliotheque
                     if (Moteur.Exe != null && Construction.Serveur(dossier) is { Length: > 0 } serveur) psi.ArgumentList.Add("--swkbd-text=" + serveur);
                     if (Moteur.Exe != null && MenusSwitch.ModDeCodeActif(j)) psi.ArgumentList.Add("--hooks-off=nn_ro");   // un mod de code a besoin du chargeur d'origine du jeu
                     if (Moteur.Exe != null) psi.ArgumentList.Add(dossier.TrimEnd('\\', '/'));   // le jeu en dernier, après les options
+                    journalJeu = Dossiers.Fichier("log", "jeu-" + Path.GetFileName(dossier.TrimEnd('\\', '/')) + ".log");
+                    var ecrit = new StreamWriter(journalJeu, false, System.Text.Encoding.UTF8) { AutoFlush = true };
+                    ecrit.WriteLine($"{DateTime.Now:dd/MM/yyyy HH:mm:ss}  Home {Version}, ScarletNX {Moteur.Version}  " + string.Join(' ', psi.ArgumentList.Select(a => a.StartsWith("--swkbd-text=") ? "--swkbd-text=…" : a.Contains(' ') ? $"\"{a}\"" : a)));
                     p = Process.Start(psi);
+                    if (p != null)
+                    {
+                        void Ligne(string? l) { if (l != null) lock (ecrit) { try { ecrit.WriteLine(l); } catch { } } }
+                        p.OutputDataReceived += (_, e) => Ligne(e.Data); p.ErrorDataReceived += (_, e) => Ligne(e.Data);
+                        p.BeginOutputReadLine(); p.BeginErrorReadLine();
+                        p.EnableRaisingEvents = true; p.Exited += (_, _) => { lock (ecrit) { try { ecrit.Dispose(); } catch { } } };
+                    }
                 }
                 else p = Process.Start(new ProcessStartInfo(cible) { UseShellExecute = true, WorkingDirectory = File.Exists(cible) ? Path.GetDirectoryName(cible)! : "" });
             }
@@ -310,11 +323,33 @@ public sealed partial class Bibliotheque
             var vu = await Task.Run(() => Attendre(j, p, dossier, () => RemettreVolume(j)));
             if (vu) { s.Minutes += (int)Math.Round((DateTime.Now - EnCoursDepuis).TotalMinutes); Json.Ecrire(FichierStats, Stats); }
             Journal.Ecrire($"fin : {j.Nom}, {(DateTime.Now - EnCoursDepuis).TotalMinutes:0} min{(vu ? "" : " (le jeu n'a pas été vu en train de tourner)")}");
+            // Un jeu Switch qui s'arrête sur une erreur dans les deux premières minutes n'a pas démarré : on dit pourquoi, au lieu de
+            // revenir à la bibliothèque comme s'il ne s'était rien passé.
+            int code = 0; try { if (p is { HasExited: true }) code = p.ExitCode; } catch { }
+            if (j.Origine == Origine.Switch && journalJeu != null && code != 0 && (DateTime.Now - EnCoursDepuis).TotalMinutes < 2) pasDemarre = (Construction.Raison(journalJeu, $"le moteur s'est arrêté (code {code})"), journalJeu);
         }
         catch (Exception e) { Journal.Ecrire($"lancement de {j.Nom} : {e.Message}"); Dire("Impossible de lancer " + j.Nom); }
         EnCours = null; Lance = null; FermerRapide(); MajDiscord();
         var i = Visibles.FindIndex(x => x.Id == j.Id); if (i >= 0) Selection = i;
         Devant?.Invoke(); Son("ouvrir"); Signaler();
+        if (pasDemarre is { } echec) { pasDemarre = null; OuvrirPasDemarre(j, echec.raison, echec.journal); }
+    }
+    (string raison, string journal)? pasDemarre;
+    /// Le jeu ne s'est pas ouvert : la raison que le moteur a écrite, et son journal à envoyer
+    public void OuvrirPasDemarre(Jeu j, string raison, string journal)
+    {
+        Journal.Ecrire($"{j.Nom} n'a pas démarré : {raison}");
+        Ouvrir(new Menu
+        {
+            Titre = "Le jeu n'a pas démarré", SousTitre = j.Nom, Symbole = "exclamationmark", Alerte = raison.Length > 200 ? raison[..200] : raison,
+            Texte = "Rien n'est abîmé : le jeu est toujours installé. Le journal dit ce que le moteur a rencontré.",
+            Elements =
+            {
+                new("Fermer", "xmark", FermerMenus) { Teinte = Icones.Gris },
+                new("Voir le journal", "doc", () => Systeme.Ouvrir(journal), "Ce que le moteur a écrit"),
+                new("Ouvrir dans le dossier", "folder", () => Systeme.Montrer(journal), "Pour l'envoyer"),
+            },
+        });
     }
     /// Attend la fin de la partie. Une app lancée directement : on attend son processus. Steam, Epic et les jeux Switch : on regarde si un
     /// programme du dossier du jeu tourne (le launcher rend la main tout de suite, et beaucoup de jeux se relancent eux-mêmes).
@@ -322,6 +357,13 @@ public sealed partial class Bibliotheque
     {
         if (!OperatingSystem.IsWindows()) { Thread.Sleep(6000); return false; }   // démonstration sur Mac : l'écran « en cours de jeu » quelques secondes
         if (j.Origine == Origine.App && p != null) { p.WaitForExit(); return true; }
+        // un jeu Switch : le moteur reste ouvert tant que le jeu tourne. S'il s'arrête dans les premières secondes, le jeu n'a pas démarré.
+        if (j.Origine == Origine.Switch && p != null)
+        {
+            var depart = DateTime.Now;
+            while (!p.WaitForExit(2000)) if ((DateTime.Now - depart).TotalSeconds < 40) vuTourner?.Invoke();
+            return (DateTime.Now - depart).TotalSeconds > 20;
+        }
         var debut = DateTime.Now; var vu = false; var absences = 0;
         while (true)
         {
@@ -433,6 +475,7 @@ public sealed partial class Bibliotheque
             m.Elements.Add(new("Internet : " + (MenusSwitch.Internet(j) ? "activé" : "coupé"), "globe", () => MenusSwitch.BasculerInternet(this, j), "La connexion du PC pour ce jeu. Un mod en ligne en a besoin"));
         }
         if (j.Origine == Origine.Switch) m.Elements.Add(new("Souris", "hand.tap", () => MenusSwitch.Souris(this, j), "La caméra à la souris, la sensibilité, les boutons"));
+        if (SauvegardeRyujinx.Existe(j)) m.Elements.Add(new("Sauvegarde Ryujinx", "arrow.down.circle", () => SauvegardeRyujinx.Ouvrir(this, j), "Reprendre la partie faite avec Ryujinx sur ce PC"));
         m.Elements.Add(new("Apparence", "paintbrush", () => OuvrirApparence(j), "Jaquette, fond, logo et nom"));
         m.Elements.Add(new("Catégorie", "tag", () => OuvrirCategorie(j), j.Categorie));
         if (Directory.Exists(j.Dossier)) m.Elements.Add(new("Ouvrir le dossier du jeu", "folder", () => Systeme.Ouvrir(j.Dossier), j.Dossier));
