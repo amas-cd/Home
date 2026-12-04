@@ -122,7 +122,8 @@ def installer_voile():
 # ---------- Legendary (Epic Games) ----------
 # Plusieurs comptes Epic : Legendary garde un compte par dossier de réglages (LEGENDARY_CONFIG_PATH). Le compte « defaut » est celui
 # de Legendary lui-même (~/.config/legendary) ; les comptes ajoutés ont chacun leur dossier dans <Home>/pc/epic/<id>. Un seul est
-# actif à la fois (bibliothèque, installation) ; un jeu installé retient son compte et se lance avec lui.
+# actif à la fois (bibliothèque, installation, lancement) : un jeu installé avec un autre compte passe sur le compte actif à son
+# prochain lancement, si ce compte l'a dans sa bibliothèque.
 def comptes_epic():
     d = lire_json(PC / 'epic/comptes.json', {}); l = d.get('comptes') or ['defaut']
     return {'actif': d.get('actif') if d.get('actif') in l else l[0], 'comptes': l}
@@ -429,10 +430,22 @@ def cmd_lancer(app, essai=False):
     v = voile_installe()
     if not v: echec('le moteur Windows (Voile) n\'est pas installé : Home → Ajouter un jeu → Jeu PC', 4)
     runtime = v[0]
-    c = coeur((jeu_local(app) or {}).get('compte'))   # le compte avec lequel le jeu a été installé
-    if not c.login(): echec('pas connecté à Epic (le compte de ce jeu a été déconnecté)', 2)
-    i = c.get_installed_game(app); g = c.get_game(app, platform='Windows')
+    # le jeu se lance avec le compte actif dans Home. Installé avec un autre compte : sa fiche d'installation (dossier, version) est
+    # reprise de ce compte-là, rien n'est retéléchargé ; il faut seulement que le compte actif ait le jeu dans sa bibliothèque
+    j = jeu_local(app) or {}; actif = comptes_epic()['actif']; ancien = j.get('compte') or actif
+    fiche = coeur(ancien).get_installed_game(app) if ancien != actif else None
+    c = coeur(actif)
+    if not c.login(): echec('pas connecté à Epic : connecte ton compte dans Home → Comptes', 2)
+    i = c.get_installed_game(app) or fiche; g = c.get_game(app, update_meta=ancien != actif, platform='Windows')
+    if i and not g: echec(f"{j.get('nom') or app} n'est pas dans la bibliothèque du compte {nom_compte(actif)} : ajoute le jeu à ce compte sur le site d'Epic, ou repasse sur l'autre compte dans Home → Comptes", 2)
     if not i or not g: echec(f'{app} n\'est pas installé')
+    if ancien != actif and essai:   # un essai ne change rien : la fiche n'est prêtée au compte actif que le temps d'écrire la commande
+        import atexit; c.lgd.set_installed_game(app, i); atexit.register(lambda: c.lgd.remove_installed_game(app))
+    elif ancien != actif:   # la fiche suit le jeu : un seul compte la garde, celui qui joue
+        c.lgd.set_installed_game(app, i); k = coeur(ancien)
+        if k.get_installed_game(app): k.lgd.remove_installed_game(app)
+        ecrire_json(PC / 'jeux.json', [dict(x, compte=actif) if x.get('app') == app else x for x in jeux_home()])
+        c = coeur(actif); c.login(); dire(f"{g.app_title} : passe sur le compte {nom_compte(actif)}")
     e = compat(app, g.app_title, None, g.namespace)
     if e and e.get('etat') == 'bloque': echec(f'{g.app_title} ne peut pas tourner sur Mac — {e.get("raison")}', 3)
     install = Path(i.install_path).resolve()
