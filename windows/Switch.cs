@@ -381,7 +381,7 @@ public static class Construction
     {
         try
         {
-            string[] mots = ["error", "failed", "fail:", "cannot", "can't", "could not", "couldn't", "missing", "not found", "no such", "invalid", "denied", "not enough", "no space", "corrupt", "wrong", "unsupported", "needs "];
+            string[] mots = ["fatal", "unknown option", "expected ", "plays a game", "one dump at a time", "error", "failed", "fail:", "cannot", "can't", "could not", "couldn't", "missing", "not found", "no such", "invalid", "denied", "not enough", "no space", "corrupt", "wrong", "unsupported", "needs "];
             using var f = new FileStream(journal, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); using var r = new StreamReader(f);
             var lignes = r.ReadToEnd().Split('\n').Select(l => l.Trim()).Where(l => l != "").TakeLast(400).ToList();
             bool Generale(string l) => l.Contains("You can run the same command", StringComparison.OrdinalIgnoreCase) || l.Contains("exit status", StringComparison.OrdinalIgnoreCase);
@@ -390,8 +390,11 @@ public static class Construction
                 var (libre, disque) = Disque();
                 return $"Le jeu n'a pas pu être copié jusqu'au bout sur le disque {disque} (il reste {Go(libre)} libres) : libère de la place, puis choisis Reprendre";
             }
+            if (lignes.Any(l => l.Contains("for an extraction", StringComparison.OrdinalIgnoreCase) || l.Contains("cannot take the extraction away", StringComparison.OrdinalIgnoreCase)))
+                return "Le moteur n'a pas pu refaire une copie du jeu restée inachevée : des fichiers sont encore tenus par une partie ou une construction précédente. Choisis « Réparer et relancer », ou redémarre le PC";
             var precise = lignes.LastOrDefault(l => !Generale(l) && mots.Any(m => l.Contains(m, StringComparison.OrdinalIgnoreCase)) && !l.Contains("cannot remove the unfinished", StringComparison.OrdinalIgnoreCase));
-            if (precise == null) return SansChemin(derniere);
+            // rien qui ressemble à une erreur : la dernière chose écrite vaut mieux qu'une phrase vague (la première ligne est la commande de Home)
+            if (precise == null) return SansChemin(Generale(derniere) || derniere.StartsWith("le moteur s'est arrêté") ? (lignes.Count > 1 && !Generale(lignes[^1]) ? lignes[^1] : derniere) : derniere);
             precise = System.Text.RegularExpressions.Regex.Replace(precise, @"^scarletnx(\.exe)?:\s*", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             return SansChemin(Generale(derniere) ? precise : derniere);
         }

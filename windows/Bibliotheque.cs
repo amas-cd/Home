@@ -285,7 +285,14 @@ public sealed partial class Bibliotheque
         {
             string cible = j.Cible, dossier = j.Dossier;
             Son("valider"); FermerMenus();
-            Process? p = null; string? journalJeu = null;
+            // Une partie précédente restée ouverte sans fenêtre tient les fichiers du jeu : le moteur ne peut plus y toucher et s'arrête
+            // (« cannot prepare … for an extraction », vu sur un vrai PC). On la ferme d'abord.
+            if (j.Origine == Origine.Switch && OperatingSystem.IsWindows() && Systeme.PidsDans(dossier).Count > 0)
+            {
+                Journal.Ecrire($"{j.Nom} : une partie précédente tournait encore, elle est fermée avant de relancer");
+                Dire("Une partie précédente tournait encore : Home la ferme…"); await Task.Run(() => Systeme.Fermer(dossier, null));
+            }
+            Process? p = null; string? journalJeu = null; Action? fermerJournal = null;
             if (OperatingSystem.IsWindows())
             {
                 if (j.Origine == Origine.Switch)
@@ -309,7 +316,7 @@ public sealed partial class Bibliotheque
                         void Ligne(string? l) { if (l != null) lock (ecrit) { try { ecrit.WriteLine(l); } catch { } } }
                         p.OutputDataReceived += (_, e) => Ligne(e.Data); p.ErrorDataReceived += (_, e) => Ligne(e.Data);
                         p.BeginOutputReadLine(); p.BeginErrorReadLine();
-                        p.EnableRaisingEvents = true; p.Exited += (_, _) => { lock (ecrit) { try { ecrit.Dispose(); } catch { } } };
+                        fermerJournal = () => { lock (ecrit) { try { ecrit.Dispose(); } catch { } } };
                     }
                 }
                 else p = Process.Start(new ProcessStartInfo(cible) { UseShellExecute = true, WorkingDirectory = File.Exists(cible) ? Path.GetDirectoryName(cible)! : "" });
@@ -325,8 +332,11 @@ public sealed partial class Bibliotheque
             Journal.Ecrire($"fin : {j.Nom}, {(DateTime.Now - EnCoursDepuis).TotalMinutes:0} min{(vu ? "" : " (le jeu n'a pas été vu en train de tourner)")}");
             // Un jeu Switch qui s'arrête sur une erreur dans les deux premières minutes n'a pas démarré : on dit pourquoi, au lieu de
             // revenir à la bibliothèque comme s'il ne s'était rien passé.
-            int code = 0; try { if (p is { HasExited: true }) code = p.ExitCode; } catch { }
-            if (j.Origine == Origine.Switch && journalJeu != null && code != 0 && (DateTime.Now - EnCoursDepuis).TotalMinutes < 2) pasDemarre = (Construction.Raison(journalJeu, $"le moteur s'est arrêté (code {code})"), journalJeu);
+            // on attend la fin de ce que le moteur écrit avant de lire son journal : fermé dès l'arrêt du programme, il perdait ses
+            // dernières lignes, celles qui disent pourquoi (vu sur un vrai PC : « le moteur s'est arrêté (code 1) », sans raison)
+            int code = 0; try { if (p is { HasExited: true }) { p.WaitForExit(); code = p.ExitCode; } } catch { }
+            fermerJournal?.Invoke();
+            if (j.Origine == Origine.Switch && journalJeu != null && code != 0 && (DateTime.Now - EnCoursDepuis).TotalMinutes < 2) pasDemarre = RaisonArret(j, journalJeu, code);
         }
         catch (Exception e) { Journal.Ecrire($"lancement de {j.Nom} : {e.Message}"); Dire("Impossible de lancer " + j.Nom); }
         EnCours = null; Lance = null; FermerRapide(); MajDiscord();
@@ -335,17 +345,61 @@ public sealed partial class Bibliotheque
         if (pasDemarre is { } echec) { pasDemarre = null; OuvrirPasDemarre(j, echec.raison, echec.journal); }
     }
     (string raison, string journal)? pasDemarre;
+    /// Remet un jeu Switch en état de se lancer : ferme ses programmes restés ouverts, puis met à la Corbeille les copies qu'une
+    /// extraction a laissées inachevées (le moteur les marque d'un fichier « .extracting » et bute dessus s'il ne peut pas les retirer
+    /// lui-même). Au lancement suivant, ScarletNX refait ces copies depuis le fichier du jeu, qui doit donc toujours être là.
+    async Task Reparer(Jeu j)
+    {
+        Dire("Réparation du jeu…");
+        var retire = await Task.Run(() =>
+        {
+            var n = 0;
+            try
+            {
+                Systeme.Fermer(j.Dossier, null);
+                foreach (var marque in Directory.GetFiles(j.Dossier, "*.extracting"))
+                {
+                    var donnees = marque[..^".extracting".Length] + "_data";
+                    foreach (var partie in new[] { "exefs", "romfs", "control.nacp", "control.romfs" })
+                    {
+                        var p = Path.Combine(donnees, partie);
+                        if ((Directory.Exists(p) || File.Exists(p)) && Systeme.Corbeille(p)) n++;
+                    }
+                }
+            }
+            catch (Exception e) { Journal.Ecrire("réparation : " + e.Message); }
+            return n;
+        });
+        Journal.Ecrire($"réparation de {j.Nom} : {retire} copie(s) inachevée(s) à la Corbeille");
+        _ = LancerJeu(j);
+    }
+    /// Pourquoi le jeu s'est arrêté : d'abord ce que le moteur a écrit à Home, sinon le journal que le jeu tient lui-même dans son
+    /// dossier (<titre>.log), sinon la dernière ligne écrite. Le journal rendu est celui où la raison a été trouvée.
+    static (string raison, string journal) RaisonArret(Jeu j, string journalJeu, int code)
+    {
+        var vague = $"le moteur s'est arrêté (code {code})";
+        var raison = Construction.Raison(journalJeu, vague);
+        if (raison != vague) return (raison, journalJeu);
+        try
+        {
+            var sien = Path.Combine(j.Dossier, Path.GetFileName(j.Dossier.TrimEnd('\\', '/')) + ".log");
+            if (File.Exists(sien) && (DateTime.Now - File.GetLastWriteTime(sien)).TotalMinutes < 5 && Construction.Raison(sien, vague) is var r && r != vague) return (r, sien);
+        }
+        catch { }
+        return (vague + " sans dire pourquoi : envoie le journal", journalJeu);
+    }
     /// Le jeu ne s'est pas ouvert : la raison que le moteur a écrite, et son journal à envoyer
     public void OuvrirPasDemarre(Jeu j, string raison, string journal)
     {
         Journal.Ecrire($"{j.Nom} n'a pas démarré : {raison}");
         Ouvrir(new Menu
         {
-            Titre = "Le jeu n'a pas démarré", SousTitre = j.Nom, Symbole = "exclamationmark", Alerte = raison.Length > 200 ? raison[..200] : raison,
+            Titre = "Le jeu n'a pas démarré", SousTitre = j.Nom, Symbole = "exclamationmark", Alerte = raison.Length > 280 ? raison[..280] : raison,
             Texte = "Rien n'est abîmé : le jeu est toujours installé. Le journal dit ce que le moteur a rencontré.",
             Elements =
             {
                 new("Fermer", "xmark", FermerMenus) { Teinte = Icones.Gris },
+                new("Réparer et relancer", "arrow.clockwise", () => { FermerMenus(); _ = Reparer(j); }, "Ferme ce qui tourne encore, enlève les copies inachevées, puis relance le jeu") { Teinte = Icones.Vert },
                 new("Voir le journal", "doc", () => Systeme.Ouvrir(journal), "Ce que le moteur a écrit"),
                 new("Ouvrir dans le dossier", "folder", () => Systeme.Montrer(journal), "Pour l'envoyer"),
             },
