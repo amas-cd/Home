@@ -313,7 +313,7 @@ public sealed partial class Bibliotheque
                     p = Process.Start(psi);
                     if (p != null)
                     {
-                        void Ligne(string? l) { if (l != null) lock (ecrit) { try { ecrit.WriteLine(l); } catch { } } }
+                        void Ligne(string? l) { if (l == null) return; lock (ecrit) { try { ecrit.WriteLine(l); } catch { } } SuivreMoteur(l); }
                         p.OutputDataReceived += (_, e) => Ligne(e.Data); p.ErrorDataReceived += (_, e) => Ligne(e.Data);
                         p.BeginOutputReadLine(); p.BeginErrorReadLine();
                         fermerJournal = () => { lock (ecrit) { try { ecrit.Dispose(); } catch { } } };
@@ -323,6 +323,7 @@ public sealed partial class Bibliotheque
             }
             else if (!Demo) { Dire("Les jeux ne se lancent que sur Windows"); return; }
             Journal.Ecrire($"lancement : {j.Nom} ({j.Id})");
+            EtatMoteur = j.Origine == Origine.Switch && p != null ? "Démarrage du moteur…" : null;
             Lance = j.Origine is Origine.Switch or Origine.App ? p : null;
             EnCours = j; EnCoursDepuis = DateTime.Now;
             if (!Stats.TryGetValue(j.Id, out var s)) Stats[j.Id] = s = new Stat();
@@ -339,12 +340,23 @@ public sealed partial class Bibliotheque
             if (j.Origine == Origine.Switch && journalJeu != null && code != 0 && (DateTime.Now - EnCoursDepuis).TotalMinutes < 2) pasDemarre = RaisonArret(j, journalJeu, code);
         }
         catch (Exception e) { Journal.Ecrire($"lancement de {j.Nom} : {e.Message}"); Dire("Impossible de lancer " + j.Nom); }
-        EnCours = null; Lance = null; FermerRapide(); MajDiscord();
+        EnCours = null; Lance = null; EtatMoteur = null; FermerRapide(); MajDiscord();
         var i = Visibles.FindIndex(x => x.Id == j.Id); if (i >= 0) Selection = i;
         Devant?.Invoke(); Son("ouvrir"); Signaler();
         if (pasDemarre is { } echec) { pasDemarre = null; OuvrirPasDemarre(j, echec.raison, echec.journal); }
     }
     (string raison, string journal)? pasDemarre;
+    /// Ce que le moteur fait avant que le jeu s'affiche, écrit sous son nom sur l'écran « en cours de jeu ». Au premier lancement il
+    /// peut recopier le jeu ou recompiler son code pendant plusieurs minutes, sans aucune fenêtre : on croyait Home bloqué.
+    public volatile string? EtatMoteur;
+    void SuivreMoteur(string l)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(l, @"extracted \d+ of \d+ MB \((\d+)%\)");
+        if (m.Success) EtatMoteur = $"Copie du jeu : {m.Groups[1].Value} %. Le jeu s'ouvre ensuite";
+        else if (l.StartsWith("Extracting", StringComparison.Ordinal) || l.StartsWith("Reading ", StringComparison.Ordinal)) EtatMoteur = "Lecture du jeu… Le jeu s'ouvre ensuite";
+        else if (l.StartsWith("Recompiling", StringComparison.Ordinal) || l.Contains("compiled block", StringComparison.Ordinal)) EtatMoteur = "Recompilation du code… Le jeu s'ouvre ensuite";
+        else if (l.StartsWith("vulkan:", StringComparison.Ordinal) || l.StartsWith("main thread:", StringComparison.Ordinal) || l.StartsWith("prepare:", StringComparison.Ordinal)) EtatMoteur = null;   // le jeu lui-même a démarré
+    }
     /// Remet un jeu Switch en état de se lancer : ferme ses programmes restés ouverts, puis met à la Corbeille les copies qu'une
     /// extraction a laissées inachevées (le moteur les marque d'un fichier « .extracting » et bute dessus s'il ne peut pas les retirer
     /// lui-même). Au lancement suivant, ScarletNX refait ces copies depuis le fichier du jeu, qui doit donc toujours être là.
@@ -529,7 +541,7 @@ public sealed partial class Bibliotheque
             m.Elements.Add(new("Internet : " + (MenusSwitch.Internet(j) ? "activé" : "coupé"), "globe", () => MenusSwitch.BasculerInternet(this, j), "La connexion du PC pour ce jeu. Un mod en ligne en a besoin"));
         }
         if (j.Origine == Origine.Switch) m.Elements.Add(new("Souris", "hand.tap", () => MenusSwitch.Souris(this, j), "La caméra à la souris, la sensibilité, les boutons"));
-        if (SauvegardeRyujinx.Existe(j)) m.Elements.Add(new("Sauvegarde Ryujinx", "arrow.down.circle", () => SauvegardeRyujinx.Ouvrir(this, j), "Reprendre la partie faite avec Ryujinx sur ce PC"));
+        if (SauvegardeRyujinx.Existe(j)) m.Elements.Add(new("Reprendre une sauvegarde", "arrow.down.circle", () => SauvegardeRyujinx.Ouvrir(this, j), "Celle de Ryujinx ou d'un autre émulateur sur ce PC"));
         m.Elements.Add(new("Apparence", "paintbrush", () => OuvrirApparence(j), "Jaquette, fond, logo et nom"));
         m.Elements.Add(new("Catégorie", "tag", () => OuvrirCategorie(j), j.Categorie));
         if (Directory.Exists(j.Dossier)) m.Elements.Add(new("Ouvrir le dossier du jeu", "folder", () => Systeme.Ouvrir(j.Dossier), j.Dossier));

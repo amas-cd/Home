@@ -831,7 +831,7 @@ public sealed class Ecran : Panel
     readonly DispatcherTimer horloge = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly List<RangeeJeux> rangees = new(); readonly List<int?> ecarts = new(); readonly List<(TextBlock texte, Border trait)> vuesOnglets = new();
     readonly List<CancellationTokenSource> boucles = new();
-    string cleCategories = "?", cleInfos = "?", cleAides = "?", cleJeu = "", cleBatterie = "?", jeuInfos = "?"; Menu? menuMontre; VueMenu? vueMenu; DateTime menuVu = DateTime.MinValue; Saisie? saisieMontree; TextBlock? duree; Ouverture? ouverture;
+    string cleCategories = "?", cleInfos = "?", cleAides = "?", cleJeu = "", cleBatterie = "?", jeuInfos = "?"; Menu? menuMontre; VueMenu? vueMenu; DateTime menuVu = DateTime.MinValue; Saisie? saisieMontree; TextBlock? duree, etatMoteur; Ouverture? ouverture;
 
     public Ecran(Bibliotheque lib)
     {
@@ -876,6 +876,7 @@ public sealed class Ecran : Panel
     void Seconde()
     {
         var h = DateTime.Now.ToString("HH:mm"); if (heure.Text != h) heure.Text = h;
+        if (etatMoteur != null && lib.EnCours != null && etatMoteur.Text != (lib.EtatMoteur ?? "")) etatMoteur.Text = lib.EtatMoteur ?? "";
         if (duree != null && lib.EnCours != null) { var s = (int)(DateTime.Now - lib.EnCoursDepuis).TotalSeconds; duree.Text = $"{s / 3600}:{s % 3600 / 60:00}:{s % 60:00}"; }
     }
 
@@ -1097,7 +1098,8 @@ public sealed class Ecran : Panel
         duree = U.Texte("0:00:00", 17, FontWeight.Medium, 0.75);
         var etat = U.Ligne(12, new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(4.5), Background = new SolidColorBrush(Icones.Vert), BoxShadow = BoxShadows.Parse("0 0 6 0 #CC30D158"), VerticalAlignment = VerticalAlignment.Center }, duree);
         etat.HorizontalAlignment = HorizontalAlignment.Center;
-        coucheJeu.Children.Add(Avec(U.Colonne(26, cadre, nom, etat), c => c.VerticalAlignment = VerticalAlignment.Center));
+        etatMoteur = U.Texte(lib.EtatMoteur ?? "", 19, FontWeight.SemiBold, 0.9); etatMoteur.HorizontalAlignment = HorizontalAlignment.Center;
+        coucheJeu.Children.Add(Avec(U.Colonne(26, cadre, nom, etat, etatMoteur), c => c.VerticalAlignment = VerticalAlignment.Center));
         var bas = U.Pilule(lib.Aides.Ok, "Home revient tout seul quand tu quittes le jeu"); ((StackPanel)bas.Child!).Children.RemoveAt(0);
         bas.Opacity = 0.7; bas.HorizontalAlignment = HorizontalAlignment.Center; bas.VerticalAlignment = VerticalAlignment.Bottom; bas.Margin = new Thickness(0, 0, 0, 44);
         coucheJeu.Children.Add(bas);

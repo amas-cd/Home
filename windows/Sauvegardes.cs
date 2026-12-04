@@ -16,7 +16,33 @@ public static class SauvegardeRyujinx
     /// Ryujinx range chaque sauvegarde sous un numéro à lui (bis/user/save/<numéro>/0) ; son index (imkvdb.arc) dit quel numéro va
     /// avec quel jeu : une suite d'entrées « IMEN », taille de la clé, taille de la valeur, la clé (qui commence par le numéro de
     /// titre) puis la valeur (qui commence par le numéro de la sauvegarde). S'il y en a plusieurs (plusieurs profils), la plus récente.
-    public static (string dossier, DateTime date)? Trouver(string titre)
+    public static (string dossier, DateTime date)? Trouver(string titre) => Chercher(titre) is { } s ? (s.dossier, s.date) : null;
+    /// Les émulateurs de la famille de yuzu (Eden, Suyu, Citron, Sudachi…) rangent autrement : nand/user/save/0000000000000000/<joueur>/<titre>.
+    static readonly string[] famille = ["yuzu", "eden", "suyu", "citron", "sudachi", "torzu"];
+    /// La sauvegarde la plus récente de ce jeu, tous émulateurs confondus, avec le nom de celui d'où elle vient
+    public static (string dossier, DateTime date, string source)? Chercher(string titre)
+    {
+        (string, DateTime, string)? meilleure = TrouverRyujinx(titre) is { } r ? (r.dossier, r.date, "Ryujinx") : null;
+        try
+        {
+            var appdata = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            foreach (var nom in famille)
+            {
+                var racine = Path.Combine(appdata, nom, "nand", "user", "save", "0000000000000000"); if (!Directory.Exists(racine)) continue;
+                foreach (var joueur in Directory.GetDirectories(racine))
+                    foreach (var d in Directory.GetDirectories(joueur).Where(x => Path.GetFileName(x).Equals(titre, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        var fichiers = Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).ToList(); if (fichiers.Count == 0) continue;
+                        var date = fichiers.Max(File.GetLastWriteTime);
+                        if (meilleure == null || date > meilleure.Value.Item2) meilleure = (d, date, char.ToUpper(nom[0]) + nom[1..]);
+                    }
+            }
+        }
+        catch (Exception e) { Journal.Ecrire("sauvegarde d'émulateur : " + e.Message); }
+        Journal.Ecrire(meilleure is { } m ? $"sauvegarde de {titre} trouvée dans {m.Item3}, du {m.Item2:dd/MM/yyyy}" : $"sauvegarde de {titre} : rien trouvé (Ryujinx {(Directory.Exists(Racine) ? "installé" : "absent")}, index {(File.Exists(Path.Combine(Racine, "bis", "system", "save", "8000000000000000", "0", "imkvdb.arc")) ? "présent" : "absent")})");
+        return meilleure;
+    }
+    static (string dossier, DateTime date)? TrouverRyujinx(string titre)
     {
         try
         {
@@ -55,7 +81,18 @@ public static class SauvegardeRyujinx
             string? uid = null; var ini = Path.Combine(Moteur.Donnees, "users", "users.ini");
             if (File.Exists(ini) && Regex.Match(File.ReadAllText(ini), @"^\s*uid\s*=\s*([0-9a-fA-F]{32})\s*$", RegexOptions.Multiline) is { Success: true } m) uid = m.Groups[1].Value;
             if (uid != null) return Path.Combine(sauvegardes, "user." + uid, titre);
-            return la.Length == 1 ? Path.Combine(la[0], titre) : null;
+            if (la.Length == 1) return Path.Combine(la[0], titre);
+            // Aucun joueur encore (le jeu n'a jamais tourné) : Home crée le premier, comme ScarletNX le ferait à sa mise en route
+            // (users/users.ini, un uid de la forme d'un UUID v4). Sans ça la sauvegarde n'était proposée qu'après une première partie,
+            // donc jamais si le jeu ne démarrait pas (vu sur un vrai PC).
+            if (la.Length == 0 && !File.Exists(ini))
+            {
+                uid = Guid.NewGuid().ToString("N");
+                Directory.CreateDirectory(Path.GetDirectoryName(ini)!); File.WriteAllText(ini, $"[user1]\nuid={uid}\nnickname=Player\n");
+                Journal.Ecrire("joueur ScarletNX créé pour reprendre une sauvegarde");
+                return Path.Combine(sauvegardes, "user." + uid, titre);
+            }
+            return null;
         }
         catch { return null; }
     }
@@ -92,31 +129,53 @@ public static class SauvegardeRyujinx
     {
         if (j.Origine != Origine.Switch || lib.Config.SauvegardesDemandees.Contains(j.Id)) return false;
         var titre = Titre(j);
-        if (Trouver(titre) is not { } s) return false;
-        if (Cible(titre) == null) return false;   // pas encore de joueur ScarletNX : on redemandera au prochain lancement, quand le jeu aura tourné une fois
+        if (Chercher(titre) is not { } s) return false;
+        if (Cible(titre) == null) return false;
         Menu(lib, j, s, ensuite, premier: true);
         return true;
     }
     /// Y a-t-il une sauvegarde Ryujinx pour ce jeu ? (pour le choix « Sauvegarde Ryujinx » des options)
-    public static bool Existe(Jeu j) => j.Origine == Origine.Switch && Trouver(Titre(j)) != null;
-    public static void Ouvrir(Bibliotheque lib, Jeu j) { if (Trouver(Titre(j)) is { } s) Menu(lib, j, s, lib.OuvrirOptions, premier: false); else lib.Dire("Aucune sauvegarde Ryujinx pour ce jeu sur ce PC"); }
+    public static bool Existe(Jeu j) => j.Origine == Origine.Switch;
+    /// Depuis les options : la sauvegarde trouvée, sinon le dossier à montrer soi-même (Ryujinx portable, autre disque, autre émulateur)
+    public static void Ouvrir(Bibliotheque lib, Jeu j)
+    {
+        if (Chercher(Titre(j)) is { } s) { Menu(lib, j, s, lib.OuvrirOptions, premier: false); return; }
+        lib.Ouvrir(new Menu
+        {
+            Titre = "Reprendre une sauvegarde", SousTitre = j.Nom, Symbole = "arrow.down.circle", Retour = lib.OuvrirOptions,
+            Alerte = "Home n'a trouvé aucune sauvegarde de ce jeu",
+            Texte = "Il a regardé dans Ryujinx et dans les émulateurs de la famille de yuzu, à leur place habituelle. Si la tienne est ailleurs (Ryujinx portable, autre disque), montre son dossier : celui qui contient les fichiers de la partie.",
+            Elements =
+            {
+                new("Choisir le dossier de la sauvegarde", "folder", async () =>
+                {
+                    if (lib.ChoisirDossier == null || await lib.ChoisirDossier("Le dossier de la sauvegarde du jeu") is not { } d) return;
+                    if (!Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Any()) { lib.Dire("Ce dossier est vide"); return; }
+                    var zero = Path.Combine(d, "0");   // un dossier de Ryujinx : la partie est dans « 0 »
+                    var erreur = Reprendre(Titre(j), Directory.Exists(zero) && !Directory.Exists(Path.Combine(d, "slot_00")) ? zero : d);
+                    lib.FermerMenus(); lib.Dire(erreur ?? "Sauvegarde reprise : ta partie continue ici");
+                }, "Home copie son contenu, sans y toucher"),
+                new("Annuler", "xmark", lib.OuvrirOptions) { Teinte = Icones.Gris },
+            },
+        });
+    }
 
-    static void Menu(Bibliotheque lib, Jeu j, (string dossier, DateTime date) s, Action ensuite, bool premier)
+    static void Menu(Bibliotheque lib, Jeu j, (string dossier, DateTime date, string source) s, Action ensuite, bool premier)
     {
         var titre = Titre(j); var deja = Cible(titre) is { } c && AUnePartie(c);
         void Noter() { if (!lib.Config.SauvegardesDemandees.Contains(j.Id)) { lib.Config.SauvegardesDemandees.Add(j.Id); lib.Enregistrer(); } }
         var m = new Menu
         {
             Titre = "Reprendre ta sauvegarde ?", SousTitre = j.Nom, Symbole = "arrow.down.circle", Retour = premier ? null : lib.OuvrirOptions,
-            Alerte = $"Une sauvegarde Ryujinx du {s.date:d MMMM yyyy} est sur ce PC",
-            Texte = "Home peut la copier pour que tu continues ta partie ici. Celle de Ryujinx n'est pas touchée." + (deja ? " La partie déjà commencée dans Home est mise de côté, pas effacée." : ""),
+            Alerte = $"Une sauvegarde {s.source} du {s.date:d MMMM yyyy} est sur ce PC",
+            Texte = $"Home peut la copier pour que tu continues ta partie ici. Celle de {s.source} n'est pas touchée." + (deja ? " La partie déjà commencée dans Home est mise de côté, pas effacée." : ""),
         };
         m.Elements.Add(new("Oui, reprendre ma partie", "checkmark", () =>
         {
             Noter(); var erreur = Reprendre(titre, s.dossier);
             lib.FermerMenus(); lib.Dire(erreur ?? "Sauvegarde reprise : ta partie continue ici");
             if (premier) ensuite();
-        }, "Copie la sauvegarde de Ryujinx") { Teinte = Icones.Vert });
+        }, "Copie la sauvegarde de " + s.source) { Teinte = Icones.Vert });
         m.Elements.Add(new(premier ? "Non, nouvelle partie" : "Non", "xmark", () => { Noter(); lib.FermerMenus(); ensuite(); }, premier ? "Tu pourras la reprendre plus tard dans Options" : null) { Teinte = Icones.Gris });
         lib.Ouvrir(m);
     }
