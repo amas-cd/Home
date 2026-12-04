@@ -14,6 +14,7 @@ Home reprend ce que fait Obelisk (https://github.com/Zagrios/Obelisk, GPL-3.0), 
     --graphics … --env … -- EXE ARGS, avec le préfixe créé par wineboot au premier lancement.
   - Les réglages par jeu (exécutable, rendu, arguments) viennent des profils d'Obelisk (profiles.json), lus en ligne et gardés
     dans <Home>/pc/profils.json.
+    <Home>/pc/variables.json ajoute des variables à un jeu, pour essayer un réglage du moteur.
 Epic : le téléchargement et la connexion passent par Legendary (https://github.com/derrod/legendary). Home ne voit jamais
 le mot de passe : la connexion se fait sur le site d'Epic, qui donne un code à coller.
 
@@ -470,6 +471,11 @@ def lancer_linux(titre, install, exe, args_jeu, epic, args_joueur, pr, v, essai,
     invite = [('HOME', '/home/user'), ('USER', 'user'), ('LOGNAME', 'user'), ('PATH', '/opt/wine/bin:/usr/bin:/bin'), ('LANG', 'en_US.UTF-8'),
               ('WINEPREFIX', '/home/user/prefix'), ('WINEARCH', 'win64'), ('WINEDEBUG', 'err+all,fixme-all'), ('WINEDLLOVERRIDES', surcharges),
               ('VTEST_SOCKET_NAME', '/run/obelisk/vtest.sock'), ('NPT_DEBUG', 'force_vtest'), ('LC_ALL', langue + '.UTF-8')] + list((pr.get('variables') or {}).items())
+    # des variables de plus pour un jeu, à soi : <Home>/pc/variables.json, {"<APP>": {"NOM": "valeur"}}. Sert à essayer un réglage du
+    # moteur (NPT_WSD_PACING = off, before, after ou latch : quand Neptune attend l'écran avant d'envoyer une image) sans toucher au profil
+    essais = lire_json(PC / 'variables.json', {}); essais = essais.get(app) if isinstance(essais, dict) else None
+    essais = {k: str(val) for k, val in (essais if isinstance(essais, dict) else {}).items() if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', k)}
+    invite += list(essais.items())
     d3d = [runtime / 'windows' / n for n in ('d3d11.dll', 'dxgi.dll', 'd3d12.dll')]; neptune = runtime / 'wine/lib/wine/x86_64-windows/nptunix.dll'
     if not all(f.is_file() for f in d3d + [neptune]): echec('le moteur Voile est incomplet (un antivirus a pu retirer des fichiers) : réinstalle-le', 4)
 
@@ -507,7 +513,7 @@ def lancer_linux(titre, install, exe, args_jeu, epic, args_joueur, pr, v, essai,
     if not (sys32 / neptune.name).exists(): shutil.copyfile(neptune, sys32 / neptune.name)
     if jeton:
         d = prefixe / 'drive_c/.home'; d.mkdir(exist_ok=True); shutil.copyfile(jeton.split('=', 1)[1], d / 'ownership.bin')
-    dire(f'{titre} : lancement ({rendu}, Voile {v[1]})'); sys.stdout.flush()
+    dire(f'{titre} : lancement ({rendu}, Voile {v[1]})' + (' ; variables à soi : ' + ', '.join(f'{k}={val}' for k, val in essais.items()) if essais else '')); sys.stdout.flush()
     os.chdir(install); os.execve(cmd[0], cmd, env)
 
 
