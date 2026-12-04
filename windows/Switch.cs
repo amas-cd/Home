@@ -283,6 +283,9 @@ public static class Construction
                     && Pret(fait) && (c.ModSeul || Directory.GetLastWriteTime(fait) >= c.Debut.AddMinutes(-1))) { dossier = fait; Journal.Ecrire($"construction de {c.Titre} : le jeu est déjà construit, reprise à l'étape du mod"); }
             }
             catch { }
+            // Assez de place ? Le jeu est copié en entier dans le dossier de Home (un jeu de 16 Go en demande 16, plus le code). Vu sur un
+            // vrai PC : sans cette vérification, l'extraction s'arrêtait à 88 % sur « Failed to write file », une heure de perdue.
+            if (dossier == null && PlaceManquante(c) is { } manque) throw new IOException(manque);
             var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Moteur.Donnees };
             foreach (var a in Arguments(c)) psi.ArgumentList.Add(a);
             string derniere = ""; var verrou = new object(); DateTime vu = DateTime.MinValue;
@@ -356,6 +359,24 @@ public static class Construction
     /// Pourquoi ScarletNX s'est arrêté. Sa dernière ligne est souvent générale (« Extraction failed (exit status 1). You can run the
     /// same command again. ») : la vraie raison est écrite juste avant, par l'étape qui a échoué. On rend la dernière ligne du journal
     /// qui parle d'une erreur sans être cette phrase générale ; à défaut, la dernière ligne telle quelle.
+    static string Go(long octets) => $"{octets / (double)(1L << 30):0.#} Go";
+    static long Taille(string fichier) { try { return new FileInfo(fichier).Length; } catch { return 0; } }
+    static long TailleDossier(string d) { try { return Directory.Exists(d) ? Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) : 0; } catch { return 0; } }
+    /// La place libre sur le disque où Home range les jeux, et son nom (« C: »)
+    static (long libre, string disque) Disque()
+    {
+        try { var racine = Path.GetPathRoot(Path.GetFullPath(Moteur.Donnees)) ?? ""; return (new DriveInfo(racine).AvailableFreeSpace, racine.TrimEnd('\\', '/')); }
+        catch { return (long.MaxValue, ""); }
+    }
+    /// Ce qu'il manque pour construire ce jeu, en clair, ou null s'il y a la place. Il faut la taille du jeu et de ses ajouts (ils sont
+    /// copiés), plus 3 Go pour le code recompilé ; ce qu'une extraction précédente a déjà écrit pour ce jeu est compté comme acquis.
+    static string? PlaceManquante(Chantier c)
+    {
+        var (libre, disque) = Disque(); if (disque == "") return null;
+        long deja = 0; try { if (Trouvailles.Lire(c.Dump).titre is { Length: > 0 } t) deja = TailleDossier(Path.Combine(Recompiles, t)); } catch { }
+        var besoin = Taille(c.Dump) + c.Ajouts.Sum(Taille) + (3L << 30) - deja;
+        return libre >= besoin ? null : $"Pas assez de place sur le disque {disque} : il faut encore {Go(besoin)} libres, il en reste {Go(libre)}. Libère de la place, puis choisis Reprendre";
+    }
     static string Raison(string journal, string derniere)
     {
         try
@@ -364,7 +385,12 @@ public static class Construction
             using var f = new FileStream(journal, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); using var r = new StreamReader(f);
             var lignes = r.ReadToEnd().Split('\n').Select(l => l.Trim()).Where(l => l != "").TakeLast(400).ToList();
             bool Generale(string l) => l.Contains("You can run the same command", StringComparison.OrdinalIgnoreCase) || l.Contains("exit status", StringComparison.OrdinalIgnoreCase);
-            var precise = lignes.LastOrDefault(l => !Generale(l) && mots.Any(m => l.Contains(m, StringComparison.OrdinalIgnoreCase)));
+            if (lignes.Any(l => l.Contains("Failed to write file", StringComparison.OrdinalIgnoreCase) || l.Contains("No space left", StringComparison.OrdinalIgnoreCase)))
+            {   // l'écriture a échoué en cours de copie : presque toujours un disque plein
+                var (libre, disque) = Disque();
+                return $"Le jeu n'a pas pu être copié jusqu'au bout sur le disque {disque} (il reste {Go(libre)} libres) : libère de la place, puis choisis Reprendre";
+            }
+            var precise = lignes.LastOrDefault(l => !Generale(l) && mots.Any(m => l.Contains(m, StringComparison.OrdinalIgnoreCase)) && !l.Contains("cannot remove the unfinished", StringComparison.OrdinalIgnoreCase));
             if (precise == null) return SansChemin(derniere);
             precise = System.Text.RegularExpressions.Regex.Replace(precise, @"^scarletnx(\.exe)?:\s*", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             return SansChemin(Generale(derniere) ? precise : derniere);
