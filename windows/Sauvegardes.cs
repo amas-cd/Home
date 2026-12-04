@@ -129,7 +129,12 @@ public static class SauvegardeRyujinx
     {
         if (j.Origine != Origine.Switch || lib.Config.SauvegardesDemandees.Contains(j.Id)) return false;
         var titre = Titre(j);
-        if (Chercher(titre) is not { } s) return false;
+        if (Chercher(titre) is not { } s)
+        {   // rien trouvé : on le dit une fois, avec de quoi montrer le dossier soi-même, puis le jeu se lance
+            lib.Config.SauvegardesDemandees.Add(j.Id); lib.Enregistrer();
+            Aucune(lib, j, ensuite, premier: true);
+            return true;
+        }
         if (Cible(titre) == null) return false;
         Menu(lib, j, s, ensuite, premier: true);
         return true;
@@ -140,26 +145,32 @@ public static class SauvegardeRyujinx
     public static void Ouvrir(Bibliotheque lib, Jeu j)
     {
         if (Chercher(Titre(j)) is { } s) { Menu(lib, j, s, lib.OuvrirOptions, premier: false); return; }
-        lib.Ouvrir(new Menu
-        {
-            Titre = "Reprendre une sauvegarde", SousTitre = j.Nom, Symbole = "arrow.down.circle", Retour = lib.OuvrirOptions,
-            Alerte = "Home n'a trouvé aucune sauvegarde de ce jeu",
-            Texte = "Il a regardé dans Ryujinx et dans les émulateurs de la famille de yuzu, à leur place habituelle. Si la tienne est ailleurs (Ryujinx portable, autre disque), montre son dossier : celui qui contient les fichiers de la partie.",
-            Elements =
-            {
-                new("Choisir le dossier de la sauvegarde", "folder", async () =>
-                {
-                    if (lib.ChoisirDossier == null || await lib.ChoisirDossier("Le dossier de la sauvegarde du jeu") is not { } d) return;
-                    if (!Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Any()) { lib.Dire("Ce dossier est vide"); return; }
-                    var zero = Path.Combine(d, "0");   // un dossier de Ryujinx : la partie est dans « 0 »
-                    var erreur = Reprendre(Titre(j), Directory.Exists(zero) && !Directory.Exists(Path.Combine(d, "slot_00")) ? zero : d);
-                    lib.FermerMenus(); lib.Dire(erreur ?? "Sauvegarde reprise : ta partie continue ici");
-                }, "Home copie son contenu, sans y toucher"),
-                new("Annuler", "xmark", lib.OuvrirOptions) { Teinte = Icones.Gris },
-            },
-        });
+        Aucune(lib, j, lib.OuvrirOptions, premier: false);
     }
-
+    /// Aucune sauvegarde trouvée : au premier lancement (une seule fois) et dans les options. On peut montrer le dossier soi-même
+    /// (Ryujinx portable, autre disque, autre émulateur), ou continuer sans.
+    static void Aucune(Bibliotheque lib, Jeu j, Action ensuite, bool premier)
+    {
+        var m = new Menu
+        {
+            Titre = premier ? "Tu as déjà une partie ?" : "Reprendre une sauvegarde", SousTitre = j.Nom, Symbole = "arrow.down.circle", Retour = premier ? null : lib.OuvrirOptions,
+            Alerte = "Home n'a trouvé aucune sauvegarde de ce jeu sur ce PC",
+            Texte = "Il a regardé dans Ryujinx et dans les émulateurs de la famille de yuzu, à leur place habituelle. Si tu as une partie ailleurs (Ryujinx portable, autre disque), montre son dossier : celui qui contient les fichiers de la partie."
+                + (premier ? " Tu pourras aussi le faire plus tard dans Options." : ""),
+        };
+        if (premier) m.Elements.Add(new("Commencer une nouvelle partie", "play.fill", () => { lib.FermerMenus(); ensuite(); }) { Teinte = Icones.Vert });
+        m.Elements.Add(new("Choisir le dossier de la sauvegarde", "folder", async () =>
+        {
+            if (lib.ChoisirDossier == null || await lib.ChoisirDossier("Le dossier de la sauvegarde du jeu") is not { } d) return;
+            if (!Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Any()) { lib.Dire("Ce dossier est vide"); return; }
+            var zero = Path.Combine(d, "0");   // un dossier de Ryujinx : la partie est dans « 0 »
+            var erreur = Reprendre(Titre(j), Directory.Exists(zero) && !Directory.Exists(Path.Combine(d, "slot_00")) ? zero : d);
+            lib.FermerMenus(); lib.Dire(erreur ?? "Sauvegarde reprise : ta partie continue ici");
+            if (premier && erreur == null) ensuite();
+        }, "Home copie son contenu, sans y toucher"));
+        if (!premier) m.Elements.Add(new("Annuler", "xmark", lib.OuvrirOptions) { Teinte = Icones.Gris });
+        lib.Ouvrir(m);
+    }
     static void Menu(Bibliotheque lib, Jeu j, (string dossier, DateTime date, string source) s, Action ensuite, bool premier)
     {
         var titre = Titre(j); var deja = Cible(titre) is { } c && AUnePartie(c);

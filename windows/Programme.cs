@@ -143,6 +143,9 @@ sealed class Fenetre : Window
                     Journal.Ecrire("essai ryujinx : question posée = " + SauvegardeRyujinx.Proposer(lib, jr, () => Journal.Ecrire("essai ryujinx : le jeu se lancerait")));
                     break;
                 }
+                case "ryujinxvide":   // aucune sauvegarde sur le PC : la question du premier lancement se pose quand même, une fois
+                    Journal.Ecrire("essai : question posée = " + SauvegardeRyujinx.Proposer(lib, new Jeu { Id = "switch:0100F2C0115B6000", Nom = "The Legend of Zelda: Tears of the Kingdom", Origine = Origine.Switch, Dossier = Path.Combine(Moteur.Donnees, "recompiled", "0100F2C0115B6000") }, () => Journal.Ecrire("essai : le jeu se lancerait")));
+                    break;
                 case "souris": if (lib.Courant is { } js) MenusSwitch.Souris(lib, js); break;
                 case "mods": if (lib.Courant is { } jm) MenusSwitch.Mods(lib, jm); break;
                 case "place": MenusSwitch.LibererPlace(lib); break;
