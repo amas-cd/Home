@@ -3945,10 +3945,18 @@ extension String { var nilSiVide: String? { isEmpty ? nil : self } }
 final class ClavierJeu {
     static let shared = ClavierJeu()
     static var voulu: Bool { UserDefaults.standard.object(forKey: "clavierMac") as? Bool ?? true }
-    private var tap: CFMachPort?, actif = false, table: [Int64: Int64] = [:]
+    private var tap: CFMachPort?, actif = false, table: [Int64: (code: Int64, maj: Bool)] = [:]
     /// Le code de touche qui donne chaque caractère, sans Majuscule, sur un clavier américain
     private static let us: [Character: Int64] = ["a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
-        "=": 24, "-": 27, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "`": 50]
+        "=": 24, "-": 27, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "`": 50,
+        "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "9": 25, "7": 26, "8": 28, "0": 29]
+    /// Pareil avec Majuscule. Sur un AZERTY la rangée du haut est à l'envers (& é " sans Majuscule, les chiffres avec) : il faut donc aussi changer Majuscule, pas seulement la touche.
+    private static let usMaj: [Character: Int64] = ["!": 18, "@": 19, "#": 20, "$": 21, "^": 22, "%": 23, "+": 24, "(": 25, "&": 26, "_": 27, "*": 28, ")": 29, "}": 30, "{": 33, "\"": 39, ":": 41, "|": 42, "<": 43, "?": 44, ">": 47, "~": 50]
+    /// Une touche Majuscule inventée (enfoncée ou relâchée), pour un moteur qui suit cette touche plutôt que l'état noté sur chaque frappe
+    private static func majuscule(_ bas: Bool, _ drapeaux: CGEventFlags) -> CGEvent? {
+        guard let e = CGEvent(keyboardEventSource: nil, virtualKey: 56, keyDown: bas) else { return nil }
+        e.type = .flagsChanged; e.flags = drapeaux; return e
+    }
     /// Une app passe devant : les touches ne sont échangées que pour un jeu du moteur Linux
     func devant(_ a: NSRunningApplication) {
         guard ClavierJeu.voulu, (a.bundleIdentifier ?? "").hasPrefix("com.zagrios.obelisk.game.") else { regler(false); return }
@@ -3972,35 +3980,46 @@ final class ClavierJeu {
                 attendre(); return
             }
             let masque = CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.keyUp.rawValue)
-            tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: masque, callback: { _, type, ev, _ in
+            tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: masque, callback: { proxy, type, ev, _ in
                 let c = ClavierJeu.shared
                 if type == .tapDisabledByTimeout { if c.actif, let t = c.tap { CGEvent.tapEnable(tap: t, enable: true) } }   // macOS coupe une écoute trop lente : on la reprend
-                else if c.actif, type == .keyDown || type == .keyUp, let n = c.table[ev.getIntegerValueField(.keyboardEventKeycode)] { ev.setIntegerValueField(.keyboardEventKeycode, value: n) }
+                else if c.actif, type == .keyDown || type == .keyUp {
+                    let maj = ev.flags.contains(.maskShift)
+                    if let n = c.table[ev.getIntegerValueField(.keyboardEventKeycode) * 2 + (maj ? 1 : 0)] {
+                        ev.setIntegerValueField(.keyboardEventKeycode, value: n.code)
+                        if n.maj != maj {   // la frappe change aussi de Majuscule : on l'écrit sur la frappe, et on l'encadre d'une touche Majuscule inventée, remise comme avant juste après
+                            let avant = ev.flags, voulu = n.maj ? avant.union(.maskShift) : avant.subtracting(.maskShift)
+                            ClavierJeu.majuscule(n.maj, voulu)?.tapPostEvent(proxy); ev.flags = voulu
+                            DispatchQueue.main.async { ClavierJeu.majuscule(maj, avant)?.post(tap: .cgSessionEventTap) }
+                        }
+                    }
+                }
                 return Unmanaged.passUnretained(ev)
             }, userInfo: nil)
             guard let tap else { log("Clavier du jeu : écoute du clavier refusée par macOS"); return }
             CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
-            log("Clavier du jeu : \(table.count) touches suivent le clavier du Mac")
+            log("Clavier du jeu : \(table.count) frappes suivent le clavier du Mac")
         }
         actif = oui && tap != nil
         if let tap { CGEvent.tapEnable(tap: tap, enable: actif) }
     }
-    /// Pour chaque touche, le code américain du caractère qu'elle donne sur le clavier du Mac. Vide si le clavier est déjà américain.
-    static func calculer() -> [Int64: Int64] {
+    /// Pour chaque touche, sans et avec Majuscule (clé = code × 2, + 1 avec Majuscule) : la frappe américaine qui donne le même caractère. Vide si le clavier est déjà américain.
+    /// Un caractère que le clavier américain n'a pas (é, è, ç, à, ù) laisse la touche telle quelle.
+    static func calculer() -> [Int64: (code: Int64, maj: Bool)] {
         guard let src = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(), let prop = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) else { return [:] }
         let data = Unmanaged<CFData>.fromOpaque(prop).takeUnretainedValue() as Data, touches = Set(us.values).union([10]).sorted()
-        var m: [Int64: Int64] = [:]
+        var m: [Int64: (code: Int64, maj: Bool)] = [:]
         data.withUnsafeBytes { brut in
             guard let disposition = brut.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return }
-            for k in touches {
+            for k in touches { for maj in [false, true] {
                 var morte: UInt32 = 0, n = 0, texte = [UniChar](repeating: 0, count: 4)
-                let r = UCKeyTranslate(disposition, UInt16(k), UInt16(kUCKeyActionDown), 0, UInt32(LMGetKbdType()), OptionBits(1 << kUCKeyTranslateNoDeadKeysBit), &morte, 4, &n, &texte)
-                if r == noErr, n == 1, let u = Unicode.Scalar(texte[0]), let cible = us[Character(u)], cible != k { m[k] = cible }
-            }
+                let r = UCKeyTranslate(disposition, UInt16(k), UInt16(kUCKeyActionDown), maj ? UInt32(shiftKey >> 8) & 0xFF : 0, UInt32(LMGetKbdType()), OptionBits(1 << kUCKeyTranslateNoDeadKeysBit), &morte, 4, &n, &texte)
+                guard r == noErr, n == 1, let u = Unicode.Scalar(texte[0]) else { continue }
+                let c = Character(u), bas = Character(String(c).lowercased())
+                let cible: (code: Int64, maj: Bool)? = us[c].map { ($0, false) } ?? usMaj[c].map { ($0, true) } ?? (c != bas ? us[bas].map { ($0, true) } : nil)
+                if let cible, cible.code != k || cible.maj != maj { m[k * 2 + (maj ? 1 : 0)] = cible }
+            } }
         }
-        // deux touches ne doivent pas donner le même code : une touche restée en place sur un code déjà pris reçoit un code libéré
-        let pris = Set(m.values), libres = Set(m.keys).subtracting(pris).sorted(), doubles = touches.filter { m[$0] == nil && pris.contains($0) }
-        for (k, l) in zip(doubles, libres) { m[k] = l }
         return m
     }
 }
