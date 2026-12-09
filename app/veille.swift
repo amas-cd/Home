@@ -1,5 +1,6 @@
 // Home (en arrière-plan) : lancé à l'ouverture de session (LaunchAgent fr.anas.home.veille), invisible. Quand une manette se connecte
-// (Bluetooth ou USB : un appareil HID manette / joystick), il ouvre Home s'il n'est pas déjà ouvert. Désactivé par le fichier
+// (Bluetooth ou USB : un appareil HID manette / joystick), il ouvre Home s'il n'est pas déjà ouvert, seulement si quelqu'un est devant le
+// Mac (écran allumé, session déverrouillée ; juste après un réveil, il faut presser un bouton). Désactivé par le fichier
 // ~/Library/Application Support/Salon/veille-off (Home → Menu → Avancé).
 import AppKit
 import IOKit.hid
@@ -7,9 +8,26 @@ import IOKit.hid
 let debut = Date()
 var dernier = Date.distantPast
 
-func ouvrirHome() {
+/// Secondes depuis le dernier réveil du Mac, réveils d'entretien compris (ceux où l'écran reste éteint)
+func depuisReveil() -> TimeInterval {
+    var t = timeval(), n = MemoryLayout<timeval>.size
+    guard sysctlbyname("kern.waketime", &t, &n, nil, 0) == 0, t.tv_sec > 0 else { return .infinity }
+    return Date().timeIntervalSince1970 - (Double(t.tv_sec) + Double(t.tv_usec) / 1e6)
+}
+/// Quelqu'un est devant le Mac : écran allumé, session ouverte et pas verrouillée
+func present() -> Bool {
+    if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { return false }
+    guard let d = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+    return d["CGSSessionScreenIsLocked"] as? Bool != true && d["kCGSSessionOnConsoleKey"] as? Bool != false
+}
+
+/// `appui` : un bouton vient d'être pressé. Sinon c'est une manette qui apparaît, ce qui ne prouve pas que quelqu'un est là :
+/// la nuit, le Mac se réveille seul toutes les 15 minutes environ pour son entretien, une manette branchée réapparaît à chaque fois,
+/// et Home s'ouvrait pendant qu'on dormait. Dans les 90 s qui suivent un réveil, seule une vraie pression ouvre Home.
+func ouvrirHome(appui: Bool) {
     // les manettes déjà branchées au démarrage arrivent dans les premières secondes : pas d'ouverture pour elles
     guard Date().timeIntervalSince(debut) > 4, Date().timeIntervalSince(dernier) > 8 else { return }
+    guard present(), appui || depuisReveil() > 90 else { return }
     if FileManager.default.fileExists(atPath: NSHomeDirectory() + "/Library/Application Support/Salon/veille-off") { return }
     if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleIdentifier == "fr.anas.salon" }) { return }
     dernier = Date()
@@ -22,7 +40,10 @@ let criteres: [[String: Any]] = [kHIDUsage_GD_Joystick, kHIDUsage_GD_GamePad, kH
     [kIOHIDDeviceUsagePageKey as String: kHIDPage_GenericDesktop, kIOHIDDeviceUsageKey as String: $0] as [String: Any]
 }
 IOHIDManagerSetDeviceMatchingMultiple(manager, criteres as CFArray)
-IOHIDManagerRegisterDeviceMatchingCallback(manager, { _, _, _, _ in DispatchQueue.main.async { ouvrirHome() } }, nil)
+IOHIDManagerRegisterDeviceMatchingCallback(manager, { _, _, _, _ in DispatchQueue.main.async { ouvrirHome(appui: false) } }, nil)
+// les boutons seulement (pas les sticks ni le gyroscope, qui bougent tout seuls) : une pression, c'est quelqu'un
+IOHIDManagerSetInputValueMatching(manager, [kIOHIDElementUsagePageKey as String: kHIDPage_Button] as CFDictionary)
+IOHIDManagerRegisterInputValueCallback(manager, { _, _, _, v in if IOHIDValueGetIntegerValue(v) != 0 { DispatchQueue.main.async { ouvrirHome(appui: true) } } }, nil)
 IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
 IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
 let app = NSApplication.shared

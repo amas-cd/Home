@@ -110,6 +110,8 @@ Les sections sont marquées `// MARK:`. Cherche-les par nom, les numéros de lig
 - **`Commande`** : `run()` pour lancer une commande et lire ce qu'elle écrit.
 - **Vues** : `Screen`, `MenuView`, `TacheView` (avancement des scripts lancés dans le Terminal), `HUDView` (au-dessus du jeu), `JoueursView`.
 - **Manette** : `PadBattery`, `PadSeize` (saisie exclusive pendant le menu rapide).
+- **`Presence`** : écran éteint ou session verrouillée → Home ne joue aucun son et n'écoute pas la manette. L'app de veille, elle,
+  n'ouvre Home que si quelqu'un est là : dans les 90 s après un réveil du Mac (`kern.waketime`), il faut presser un bouton.
 - **`ClavierJeu`** : le moteur Linux de Voile (Rocket League) ne connaît que le clavier américain ; tant qu'un de ses jeux est devant
   (`com.zagrios.obelisk.game.*`), Home échange les codes des touches pour suivre le clavier du Mac. Réglage dans Avancé → Système.
 - **`Discord`** : la présence Discord (« Joue à Home »), par le socket local de l'app Discord (`$TMPDIR/discord-ipc-0`). « Dans le

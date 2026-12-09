@@ -169,7 +169,7 @@ final class Sounds {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.07) { if p.volume == 0 { p.stop() } }   // relancé entre-temps : son volume est remonté, il continue
     }
     func play(_ name: String) {
-        guard enabled else { return }
+        guard enabled, !Presence.absent else { return }
         if players[name] == nil, let u = url(name) { players[name] = (0..<2).compactMap { _ in let p = try? AVAudioPlayer(contentsOf: u); p?.prepareToPlay(); return p } }
         guard let paire = players[name], !paire.isEmpty else { return }
         // ce qui résonne encore et doit se taire : le même son, et pour la navigation l'autre son de navigation
@@ -3819,6 +3819,23 @@ struct JoueursView: View {
     }
 }
 
+// MARK: - Présence : y a-t-il quelqu'un devant le Mac ?
+/// Écran éteint ou session verrouillée : Home ne joue aucun son et n'écoute pas la manette. La nuit, le Mac se réveille seul pour son
+/// entretien et une manette branchée se reconnecte à chaque fois : Home ne doit rien faire tant que personne ne regarde.
+enum Presence {
+    private(set) static var ecranEteint = false, verrouille = false
+    static var absent: Bool { ecranEteint || verrouille }
+    static func suivre() {
+        ecranEteint = CGDisplayIsAsleep(CGMainDisplayID()) != 0
+        verrouille = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
+        let w = NSWorkspace.shared.notificationCenter, d = DistributedNotificationCenter.default()
+        w.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { _ in ecranEteint = true; Sounds.shared.taire() }
+        w.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { _ in ecranEteint = false }
+        d.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in verrouille = true; Sounds.shared.taire() }
+        d.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { _ in verrouille = false }
+    }
+}
+
 // MARK: - Manette : batterie réelle
 /// Le pourcentage que macOS affiche dans le menu Bluetooth (propriété BatteryPercent du pilote HID), GameController en secours
 /// (sa valeur reste souvent figée à 100 %). Mis en cache 10 s.
@@ -4181,6 +4198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lib.load()
         // l'ouverture : le logo et le jingle, sauf si le réglage la coupe ; l'écran du premier lancement attend qu'elle soit passée
         let ouvre = lib.config.ouverture ?? true
+        Presence.suivre()
         if ouvre { lib.ouverture = true; Sounds.shared.play("lancer") }
         if lib.config.mode == nil { lib.bienvenue = true }
         Discord.shared.montrer(lib.presenceDiscord())   // « Dans le menu », dès l'ouverture   // premier lancement : choisir le mode d'utilisation
@@ -4357,6 +4375,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     var padID: ObjectIdentifier? = nil
     func pollPad() {
+        if Presence.absent { return }   // écran éteint ou verrouillé : la manette ne conduit pas Home dans le noir
         guard let c = GCController.controllers().first, let gp = c.extendedGamepad else { if lib.hints.name != nil { lib.hints = .keyboard; padID = nil }; return }
         let cat = c.productCategory.lowercased()
         let isSwitch = cat.contains("switch") || cat.contains("joy-con") || cat.contains("nintendo")
