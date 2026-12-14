@@ -100,6 +100,9 @@ Les sections sont marquées `// MARK:`. Cherche-les par nom, les numéros de lig
   - le volume : un seul, celui de Home et de ses jeux (jamais celui du Mac). `writeVolume`, `volumeSource` : `.engine` = volume.txt de
     nxnative, `.mixeur` = le mélangeur de Home (macOS 14.2+), `.bgm` = Background Music sur un macOS plus ancien, `.mac` = rien à régler ;
   - le menu rapide (`quickItems`, `quickAct`) ;
+  - les mises à jour des jeux Epic : `verifierMajJeux` (`pc.command maj <app>` : une question à Epic, rien n'est téléchargé), `majJeux`,
+    `openMajDispo` (Home demande au lancement), `mettreAJourJeu`. `Config.majAutoJeux` (coupé par défaut) : Home télécharge seul.
+    Steam : `home-steam` ne sait pas dire si une mise à jour attend ; elle se lance depuis Options → Mises à jour ;
   - le jeu en ligne : `enLigne()`, `joueursConnectes()`, `rafraichirJournalDistant()` ;
   - les menus d'options, de réglages et d'apparence.
 - **`Recorder`** : capture continue (ScreenCaptureKit) pour « Enregistrer les 15 dernières secondes ».

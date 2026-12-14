@@ -61,7 +61,7 @@ struct Game: Identifiable, Equatable {
 struct Art { var cover: NSImage?; var background: NSImage?; var logo: NSImage? }
 struct Stat: Codable { var lastPlayed: Date?; var minutes: Int }
 struct Entry: Codable { var chemin: String; var nom: String?; var categorie: String?; var masque: Bool? }
-struct Config: Codable { var jeux: [Entry]; var categories: [String]?; var sons: Bool?; var capture: Bool?; var espacePleinEcran: Bool?; var volumes: [String: Float]?; var volume: Float?; var ecranJeu: UInt32?; var ecranJeuChoisi: Bool?; var gamebanana: [String: Int]?; var reglages: [String: [String: String]]?; var cles: String?; var discret: Bool?; var garderCaches: Bool?; var nomsArt: [String: String]?; var mode: String?; var moteurs: String?; var ouverture: Bool? }   // mode : "tout" | "nintendo" | "pc" (nil = pas encore choisi) ; moteurs : "tout" | "mng" | "nxnative"
+struct Config: Codable { var jeux: [Entry]; var categories: [String]?; var sons: Bool?; var capture: Bool?; var espacePleinEcran: Bool?; var volumes: [String: Float]?; var volume: Float?; var ecranJeu: UInt32?; var ecranJeuChoisi: Bool?; var gamebanana: [String: Int]?; var reglages: [String: [String: String]]?; var cles: String?; var discret: Bool?; var garderCaches: Bool?; var nomsArt: [String: String]?; var mode: String?; var moteurs: String?; var ouverture: Bool?; var majAutoJeux: Bool? }   // mode : "tout" | "nintendo" | "pc" (nil = pas encore choisi) ; moteurs : "tout" | "mng" | "nxnative"
 struct Candidate: Identifiable {
     let id: String; let thumb: URL?; let full: URL?; let author: String; var game: String = ""; var source: String = "SteamGridDB"; var width = 0, height = 0
     /// Le même format pour toutes les propositions d'un emplacement : jaquette carrée (la tuile l'est), fond large (≥ 3:2) ; les logos sont filtrés par leur nom (fichiers « logo »)
@@ -418,6 +418,7 @@ final class Library: ObservableObject {
     static func cleDuree(_ script: String, _ args: [String]) -> String? {
         if script == "construire-jeu.command", args.contains("mng") { return "construire-jeu+mng" }   // MacNativeGames : des étapes nommées, sans pourcentage ; la durée de la dernière fois
         if script == "construire-jeu.command" || script == "mettre-a-jour-et-rebuild.command" { return nil }   // avancement réel (nxnative)
+        if (script == "pc.command" || script == "steam.command"), args.first == "installer" { return nil }   // un téléchargement : son vrai pourcentage, pas la durée d'une autre fois
         if script == "totk-mng-online.command" { return script + (args.isEmpty ? "" : "+mods") }
         return script
     }
@@ -756,7 +757,7 @@ final class Library: ObservableObject {
         switch Atelier.moteurDe(g) {
         case .nxnative, .mng: items.append(SalonMenuItem(label: "Mises à jour", icon: "arrow.down.circle.fill", action: { self.openUpdateMenu(g) }))
         case .pc: if g.appPC?.hasPrefix("exe:") != true { items.append(SalonMenuItem(label: "Mises à jour", detail: "Vérifie et télécharge la dernière version", icon: "arrow.down.circle.fill", action: {
-            self.menu = nil; if let a = g.appPC { if a.hasPrefix("steam:") { self.lancer("steam.command", ["installer", String(a.dropFirst(6))], titre: "Mise à jour de \(g.name)", jeux: [g.id]) } else { self.lancer("pc.command", ["installer", a], titre: "Mise à jour de \(g.name)", jeux: [g.id]) } } })) }
+            self.menu = nil; self.mettreAJourJeu(g) })) }
         case .mac: break
         }
         if g.titleID != nil || Atelier.moteurDe(g) == .mng {
@@ -1063,6 +1064,52 @@ final class Library: ObservableObject {
             SalonMenuItem(label: "\(nom) en attente", detail: "Un de tes changements ne s'applique plus. Ouvrir le rapport", icon: "exclamationmark.triangle.fill", section: "En attente", tint: .orange, action: { NSWorkspace.shared.open(rapport) })
         }
     }
+    // MARK: Mises à jour des jeux PC
+    // Home regarde si une mise à jour attend un jeu Epic (pc.command maj : une question à Epic, rien n'est téléchargé) : au démarrage,
+    // au retour d'une partie, au plus toutes les 20 min par jeu. Il ne la lance pas seul : la tuile porte une pastille et, au lancement,
+    // Home demande. Avec « Mises à jour automatiques des jeux » (coupé par défaut), il la télécharge dès qu'il la voit, hors partie.
+    // Steam : home-steam ne sait pas encore dire si une mise à jour attend ; elle reste dans Options → Mises à jour.
+    struct MajJeu { let version: String; let taille: Int64? }
+    @Published var majJeux: [String: MajJeu] = [:]
+    var majSans: Set<String> = []          // « Jouer sans » : on ne redemande pas avant la prochaine ouverture de Home
+    private var majVues: [String: Date] = [:]
+    static func tailleLisible(_ o: Int64) -> String {
+        let go = Double(o) / 1_000_000_000
+        return go >= 1 ? String(format: "%.1f Go", go).replacingOccurrences(of: ".", with: ",") : "\(max(1, Int((Double(o) / 1_000_000).rounded()))) Mo"
+    }
+    func verifierMajJeux(force: Bool = false) {
+        let epic = games.filter { $0.viaHome && $0.appPC.map { !$0.hasPrefix("steam:") && !$0.hasPrefix("exe:") } == true }
+        let aVoir = epic.filter { force || Date().timeIntervalSince(majVues[$0.id] ?? .distantPast) > 1200 }
+        guard !aVoir.isEmpty else { return }
+        for g in aVoir { majVues[g.id] = Date() }
+        DispatchQueue.global(qos: .utility).async {
+            for g in aVoir {
+                guard let app = g.appPC, let j = PCHome.json(PCHome.run(["maj", app], timeout: 30)) as? [String: Any], let dispo = j["dispo"] as? Bool else { continue }
+                let m = dispo ? MajJeu(version: j["version"] as? String ?? "", taille: (j["taille"] as? NSNumber)?.int64Value) : nil
+                DispatchQueue.main.async {
+                    if m != nil, self.majJeux[g.id] == nil { log("Mise à jour disponible : \(g.name)\(m?.taille.map { " (\(Library.tailleLisible($0)))" } ?? "")") }
+                    self.majJeux[g.id] = m
+                    if m != nil, self.config.majAutoJeux ?? false, self.running == nil, self.fond == nil, self.tache.map({ $0.fini }) ?? true, self.menu == nil { self.mettreAJourJeu(g) }
+                }
+            }
+        }
+    }
+    /// Télécharge la mise à jour d'un jeu PC (Options → Mises à jour, la question au lancement, ou le réglage automatique)
+    func mettreAJourJeu(_ g: Game) {
+        guard let a = g.appPC else { return }
+        let ok = a.hasPrefix("steam:") ? lancer("steam.command", ["installer", String(a.dropFirst(6))], titre: "Mise à jour de \(g.name)", jeux: [g.id])
+                                       : lancer("pc.command", ["installer", a], titre: "Mise à jour de \(g.name)", jeux: [g.id])
+        if ok { apresTache = { self.majJeux[g.id] = nil; self.majVues[g.id] = nil; self.verifierMajJeux() } }
+    }
+    func openMajDispo(_ g: Game, _ m: MajJeu) {
+        Sounds.shared.play("ouvrir")
+        let taille = m.taille.map { "\(Library.tailleLisible($0)) à télécharger" }
+        menu = SalonMenu(title: "Mise à jour disponible", subtitle: g.name, items: [
+            SalonMenuItem(label: "Mettre à jour", detail: taille ?? "Télécharge la dernière version", icon: "arrow.down.circle.fill", tint: .green, action: { self.menu = nil; self.mettreAJourJeu(g) }),
+            SalonMenuItem(label: "Jouer sans", detail: "En ligne, le jeu peut refuser de se connecter sans sa mise à jour", icon: "play.fill", action: { self.menu = nil; self.majSans.insert(g.id); self.launch() }),
+            SalonMenuItem(label: "Plus tard", detail: "Home redemandera au prochain lancement", icon: "clock.fill", action: { self.closeMenu() }),
+        ], hero: "arrow.down.circle.fill", back: { self.closeMenu() })
+    }
     func openMisesAJour() {
         let app = Bundle.main.bundleURL
         let date = (try? app.appendingPathComponent("Contents/MacOS/Salon").resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
@@ -1070,6 +1117,10 @@ final class Library: ObservableObject {
             SalonMenuItem(label: "Mettre à jour Home", detail: date.map { "Version du \($0.formatted(date: .abbreviated, time: .shortened))" }, icon: "house.fill", section: "Home", tint: .blue, action: {
                 self.menu = nil; self.lancer("home-mettre-a-jour.command", titre: "Mise à jour de Home") }),
             SalonMenuItem(label: "Moteurs", detail: "nxnative, MacNativeGames", icon: "cpu", section: "Moteurs", tint: .purple, action: { self.openMoteurs() }),
+        ] + games.compactMap { g in majJeux[g.id].map { m in
+            SalonMenuItem(label: g.name, detail: "Mise à jour disponible" + (m.taille.map { " · \(Library.tailleLisible($0))" } ?? ""), icon: "arrow.down.circle.fill", section: "Jeux", tint: .green, action: { self.menu = nil; self.mettreAJourJeu(g) }) } } + [
+            SalonMenuItem(label: "Mises à jour automatiques des jeux : \((config.majAutoJeux ?? false) ? "oui" : "non")", detail: (config.majAutoJeux ?? false) ? "Home télécharge les mises à jour des jeux Epic dès qu'il les voit" : "Home demande avant de mettre un jeu à jour", icon: "arrow.triangle.2.circlepath", section: "Jeux", tint: .green, action: {
+                self.config.majAutoJeux = !(self.config.majAutoJeux ?? false); self.saveConfig(); self.openMisesAJour(); if self.config.majAutoJeux == true { self.verifierMajJeux(force: true) } }),
         ], hero: "arrow.down.circle.fill", back: { self.menu = self.plusMenu() })
     }
     func openMoteurs() {
@@ -1380,6 +1431,7 @@ final class Library: ObservableObject {
         if g.id.hasPrefix("construction:") { Sounds.shared.play("ouvrir"); menu = chantierMenu(g); return }   // un jeu en construction : avancement, reprise ou abandon
         if enFond(g) { Sounds.shared.play("valider"); reprendre(); return }   // il tourne encore derrière : on y retourne
         if let f = fond, f.jeu.id != g.id, f.app?.isTerminated == false || f.direct?.isRunning == true { toast = "\(f.jeu.name) est encore ouvert : ferme-le d'abord"; Sounds.shared.play("retour"); return }   // jamais deux jeux à la fois
+        if let m = majJeux[g.id], !majSans.contains(g.id), tache.map({ $0.fini || !$0.jeux.contains(g.id) }) ?? true { openMajDispo(g, m); return }   // une mise à jour attend : Home demande, il ne décide pas seul
         if g.pc, let b = Compat.bloque(g) { openBloque(g.name, b); return }   // un jeu que son éditeur refuse sur Mac et Linux : pas lancé, la raison affichée
         running = g; startedAt = Date(); Sounds.shared.play("valider"); overlay = true; lastInput = Date(); applySavedVolume(g)
         if config.capture ?? true {
@@ -1766,6 +1818,7 @@ final class Library: ObservableObject {
     }
     private func gameEnded(_ g: Game, comeBack: Bool, garde: Bool = false) {
         log("Fin de session \(g.name) (retour auto : \(comeBack)\(garde ? ", jeu gardé ouvert" : ""))")
+        if !garde { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.verifierMajJeux() } }
         if !garde, fond?.jeu.id == g.id { fond = nil }
         watch?.invalidate(); watch = nil
         var s = stats[g.id] ?? Stat(lastPlayed: nil, minutes: 0)
@@ -2390,6 +2443,7 @@ var glisse: Animation { animationsReduites ? .easeOut(duration: 0.10) : .timingC
 var coule: Animation { animationsReduites ? .easeOut(duration: 0.12) : .timingCurve(0.32, 0.0, 0.16, 1, duration: 0.42) }
 struct Tile: View {
     let image: NSImage; let selected: Bool; var isIcon = false
+    var tache: Tache? = nil; var maj = false   // une tâche en cours sur ce jeu ; une mise à jour qui attend
     static let cote: CGFloat = 180, zoom: CGFloat = 1.34
     var body: some View {
         Color.black.overlay {
@@ -2397,6 +2451,9 @@ struct Tile: View {
             else { Image(nsImage: image).resizable().interpolation(.high).scaledToFill() }
         }
         .frame(width: Tile.cote, height: Tile.cote).clipped()
+        // l'avancement est dessiné dans la tuile : il est rogné et agrandi avec elle, et son pourcentage est celui de la pastille (TacheView.fraction)
+        .overlay { if let t = tache { TimelineView(.periodic(from: .now, by: 1)) { tl in EnMiseAJour(fraction: TacheView.fraction(t, tl.date)) }.transition(.opacity) } }
+        .overlay(alignment: .topTrailing) { if maj, tache == nil { Image(systemName: "arrow.down").font(.system(size: 13, weight: .black)).foregroundStyle(.black).frame(width: 30, height: 30).background(Circle().fill(.white)).shadow(color: .black.opacity(0.4), radius: 5).padding(12) } }
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(selected ? 1 : 0), lineWidth: 3))
         .shadow(color: .black.opacity(selected ? 0.55 : 0.3), radius: selected ? 16 : 8, y: selected ? 10 : 5)
@@ -2417,8 +2474,7 @@ struct RangeeJeux: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .bottom, spacing: 22) {
                     ForEach(Array(jeux.enumerated()), id: \.element.id) { i, game in
-                        Tile(image: lib.cover(game), selected: active && i == lib.selected)
-                            .overlay { if let t = lib.tache, !t.fini, t.jeux.contains(game.id) { EnMiseAJour(fraction: t.fraction, grand: active && i == lib.selected) } }
+                        Tile(image: lib.cover(game), selected: active && i == lib.selected, tache: lib.tache.flatMap { !$0.fini && $0.jeux.contains(game.id) ? $0 : nil }, maj: lib.majJeux[game.id] != nil)
                             .overlay(alignment: .topTrailing) { if game.id.hasPrefix("construction:"), !lib.chantierEnCours(game.id) {
                                 Image(systemName: "pause.fill").font(.system(size: 15, weight: .black)).foregroundStyle(.black).frame(width: 34, height: 34).background(Circle().fill(.white)).shadow(color: .black.opacity(0.4), radius: 6).padding(10) } }
                             .overlay(alignment: .bottomTrailing) { if lib.loading.contains(game.id) { ProgressView().controlSize(.small).tint(.white).padding(10) } }
@@ -3260,26 +3316,35 @@ struct Flou: ViewModifier {
     func body(content: Content) -> some View { content.blur(radius: actif ? 20 : 0).opacity(actif ? 0 : 1).scaleEffect(actif ? 0.97 : 1) }
 }
 extension AnyTransition { static var flou: AnyTransition { .modifier(active: Flou(actif: true), identity: Flou(actif: false)) } }
-/// Sur la tuile d'un jeu qu'on reconstruit ou met à jour : l'image voilée, un anneau qui se remplit, comme une mise à jour de console
+/// Sur la tuile d'un jeu qu'on reconstruit ou met à jour, comme un téléchargement de console : la jaquette reste visible, à peine
+/// assombrie ; en bas, sur un dégradé noir (lisible sur une image claire ou chargée), la flèche, le pourcentage et une barre fine.
+/// Dessiné pour une tuile de 180 points : la tuile visée l'agrandit avec elle.
 struct EnMiseAJour: View {
-    let fraction: Double?; let grand: Bool
-    @State private var tourne = false
+    let fraction: Double?
+    @State private var glisse = false
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: grand ? 18 : 14, style: .continuous).fill(.black.opacity(0.55))
-            Circle().stroke(.white.opacity(0.22), lineWidth: grand ? 7 : 5).frame(width: grand ? 92 : 62, height: grand ? 92 : 62)
-            if let f = fraction {
-                Circle().trim(from: 0, to: CGFloat(min(max(f, 0.02), 1))).stroke(.white, style: StrokeStyle(lineWidth: grand ? 7 : 5, lineCap: .round))
-                    .rotationEffect(.degrees(-90)).frame(width: grand ? 92 : 62, height: grand ? 92 : 62).animation(.easeInOut(duration: 0.8), value: f)
-                Text("\(Int((min(max(f, 0), 1) * 100).rounded())) %").font(.system(size: grand ? 20 : 14, weight: .bold, design: .rounded).monospacedDigit())
-            } else {
-                Circle().trim(from: 0, to: 0.25).stroke(.white, style: StrokeStyle(lineWidth: grand ? 7 : 5, lineCap: .round))
-                    .frame(width: grand ? 92 : 62, height: grand ? 92 : 62).rotationEffect(.degrees(tourne ? 360 : 0))
-                    .animation(.linear(duration: 1.1).repeatForever(autoreverses: false), value: tourne).onAppear { tourne = true }
-                Image(systemName: "arrow.down").font(.system(size: grand ? 26 : 18, weight: .bold))
-            }
-        }
-        .foregroundStyle(.white).transition(.opacity)
+        let f = fraction.map { CGFloat(min(max($0, 0), 1)) }
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.12)
+            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.4), location: 0.42), .init(color: .black.opacity(0.82), location: 1)], startPoint: .top, endPoint: .bottom).frame(height: 88)
+            VStack(spacing: 9) {
+                HStack(alignment: .center, spacing: 0) {
+                    Image(systemName: "arrow.down").font(.system(size: 12, weight: .black)).frame(width: 24, height: 24).background(Circle().fill(.white.opacity(0.2)))
+                    Spacer(minLength: 0)
+                    if let f { Text("\(Int((f * 100).rounded())) %").font(.system(size: 19, weight: .black).width(.expanded).monospacedDigit()).contentTransition(.numericText()).animation(.easeOut(duration: 0.4), value: Int(f * 100)) }
+                }
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.24))
+                        if let f { Capsule().fill(.white).frame(width: max(5, geo.size.width * f)).animation(.easeInOut(duration: 0.9), value: f) }
+                        else {   // pas encore de mesure : un trait qui va et vient
+                            Capsule().fill(.white).frame(width: geo.size.width * 0.3).offset(x: glisse ? geo.size.width * 0.7 : 0)
+                                .animation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true), value: glisse).onAppear { glisse = true }
+                        }
+                    }
+                }.frame(height: 5)
+            }.padding(.horizontal, 16).padding(.bottom, 17)
+        }.foregroundStyle(.white)
     }
 }
 /// L'icône de Home dans le Dock pendant une tâche : une barre de progression dessous, comme un téléchargement
@@ -4181,6 +4246,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var t2 = Tache(titre: "Construction du jeu", log: URL(fileURLWithPath: "/tmp/x.log")); t2.fini = true; t2.erreur = "Le jeu de base est introuvable"
             var t3 = Tache(titre: "Mise à jour de Home", log: URL(fileURLWithPath: "/tmp/x.log")); t3.fini = true; t3.etape = "Terminé"
             rendre(ZStack { Color(white: 0.08); VStack(alignment: .trailing, spacing: 40) { TacheView(lib: lib, t: t1); TacheView(lib: lib, t: t2); TacheView(lib: lib, t: t3) } }, "tache.png")
+            // l'avancement sur une tuile : jaquette claire, chargée, sombre (HOME_APERCU_IMAGES=<dossier> : de vraies jaquettes à la place)
+            func unie(_ dessin: @escaping (NSRect) -> Void) -> NSImage { NSImage(size: NSSize(width: 360, height: 360), flipped: false) { r in dessin(r); return true } }
+            var jaquettes = [unie { r in NSColor.white.setFill(); r.fill(); NSColor.systemYellow.setFill(); NSBezierPath(ovalIn: r.insetBy(dx: 90, dy: 90)).fill() },
+                             unie { r in NSGradient(colors: [.systemOrange, .systemPink, .systemBlue, .systemGreen])?.draw(in: r, angle: 35); NSColor.white.setFill(); for i in 0..<9 { NSBezierPath(rect: NSRect(x: CGFloat(i) * 40, y: CGFloat(i % 3) * 110 + 20, width: 22, height: 70)).fill() } },
+                             unie { r in NSColor(white: 0.07, alpha: 1).setFill(); r.fill() }]
+            if let d = ProcessInfo.processInfo.environment["HOME_APERCU_IMAGES"] {
+                let vraies = ((try? FileManager.default.contentsOfDirectory(atPath: d)) ?? []).sorted().compactMap { NSImage(contentsOfFile: d + "/" + $0) }
+                if !vraies.isEmpty { jaquettes = vraies }
+            }
+            let tj = Tache(titre: "Mise à jour de Rocket League", log: URL(fileURLWithPath: "/tmp/x.log"), jeux: ["x"])
+            func rangee(_ f: Double?, _ maj: Bool = false) -> some View {
+                var t = tj; t.fraction = f
+                return HStack(alignment: .bottom, spacing: 22) { ForEach(Array(jaquettes.prefix(5).enumerated()), id: \.offset) { i, img in Tile(image: img, selected: i == 0, tache: maj ? nil : t, maj: maj) } }
+            }
+            var tp = tj; tp.fraction = 0.42
+            rendre(ZStack { VStack(alignment: .leading, spacing: 110) { rangee(0.42); rangee(nil); rangee(nil, true) }
+                            VStack { Spacer(); HStack { Spacer(); TacheView(lib: lib, t: tp) } }.padding(60) }, "tuiles.png")
+            if let m = { lib.openMajDispo(Game(id: "pc:Sugar", name: "Rocket League", url: URL(fileURLWithPath: "/"), titleID: nil, category: "PC", icon: NSImage(), video: nil), Library.MajJeu(version: "", taille: 4_784_696_520)); return lib.menu }() { rendre(MenuView(lib: lib, menu: m, apercu: 1), "maj-dispo.png") }; lib.menu = nil
             rendre(BienvenueView(lib: lib, apercu: true), "bienvenue.png")
             rendre(ZStack { Color(white: 0.16); HStack(spacing: 12) { Pilule(k: Key(symbol: "xmark.circle", text: "X"), t: "Jouer"); Pilule(k: Key(text: "L1 R1"), t: "Catégorie"); Pilule(k: Key(text: "Échap"), t: "Fermer"); Pilule(k: Key(text: "⏎"), t: "Choisir") }.foregroundStyle(.white) }, "touches.png")
             // l'écran de démarrage réel (couches Core Animation), dans son état d'arrivée
@@ -4196,6 +4279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         Atelier.installerEmbarque()
         lib.load()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { self.lib.verifierMajJeux() }   // une mise à jour attend-elle un jeu ? après le démarrage, sans le ralentir
         // l'ouverture : le logo et le jingle, sauf si le réglage la coupe ; l'écran du premier lancement attend qu'elle soit passée
         let ouvre = lib.config.ouverture ?? true
         Presence.suivre()

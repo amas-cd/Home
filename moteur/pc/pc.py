@@ -29,6 +29,7 @@ compatibilité (moteur/compat/pc.json), avec sa raison et sa source.
   pc.py deconnexion             oublie le compte Epic actif
   pc.py bibliotheque            les jeux du compte, en JSON, avec leur compatibilité
   pc.py installer APP           télécharge un jeu dans <Home>/pc/jeux
+  pc.py maj APP                 une mise à jour attend-elle ce jeu ? (JSON : dispo, version, taille à télécharger)
   pc.py oublier APP             le jeu est désinstallé (dossier mis à la Corbeille par Home) : il sort des listes
   pc.py lancer APP [--essai]    lance un jeu (--essai : affiche la commande sans rien lancer, code Epic masqué)
   pc.py ajouter-exe EXE [--nom NOM] [--prefixe DOSSIER]   un jeu déjà installé : son .exe devient une tuile (app « exe:<id> »)
@@ -391,6 +392,64 @@ def cmd_bibliotheque():
                        'etat': e.get('etat') or 'inconnu', 'raison': e.get('raison'), 'preuve': e.get('preuve'), 'lanceur': tiers})
     dire(json.dumps(sorted(sortie, key=lambda j: j['nom'].lower()), ensure_ascii=False))
 
+# Un jeu de Home est toujours la version Windows. Une fiche d'installation marquée autrement (« Mac » : reprise d'Obelisk par une
+# ancienne version de Home) fait demander à Epic une version qui n'existe pas (erreur 404) : on la remet sur Windows, avec la liste
+# des fichiers de la version installée, que Legendary range par plateforme.
+def fiche_windows(c, app, i):
+    if i.platform == 'Windows': return
+    ancien = c.lgd.load_manifest(app, i.version, i.platform)
+    if ancien and not c.lgd.load_manifest(app, i.version, 'Windows'): c.lgd.save_manifest(app, ancien, i.version, 'Windows')
+    dire(f'fiche d\'installation : {i.platform} → Windows'); i.platform = 'Windows'; c.lgd.set_installed_game(app, i)
+
+# Ce que Legendary a dit en s'arrêtant, en une phrase pour Home (ligne « Pourquoi : … », affichée dans la pastille et le menu de la tâche)
+def raison_legendary(lignes):
+    t = '\n'.join(lignes[-40:])
+    if re.search(r'No space left|not enough (available )?disk space|Errno 28', t, re.I): return 'pas assez de place sur le disque'
+    if re.search(r'ConnectionError|Max retries|Name or service|nodename nor servname|timed out|Temporary failure|SSLError', t, re.I): return 'Epic est injoignable (connexion Internet ?)'
+    if re.search(r'Login failed|401 Client Error|invalid_token|errors\.com\.epicgames\.account', t, re.I): return 'la session Epic a expiré : reconnecte ton compte dans Home → Comptes'
+    if re.search(r'404 Client Error', t): return "Epic ne trouve pas cette version du jeu (erreur 404)"
+    if re.search(r'5\d\d Server Error', t): return 'les serveurs d\'Epic sont en panne, réessaie plus tard'
+    if re.search(r'installed data lock', t): return 'un autre téléchargement Epic est déjà en cours'
+    if re.search(r'corrupted|file\(s\) are missing', t): return 'des fichiers du jeu sont abîmés ou manquent : relance la mise à jour, ils seront retéléchargés'
+    d = next((l for l in reversed(lignes) if re.search(r'ERROR|CRITICAL|Error|Exception', l)), lignes[-1] if lignes else '')
+    return re.sub(r'^\[[^\]]*\]\s*\w+:\s*', '', d.strip())[:140] or None
+
+# Lance Legendary (téléchargement, vérification) en suivant son avancement ; à l'échec, la raison lue dans ce qu'il a écrit
+def legendary(args, titre, quoi='le téléchargement'):
+    p = subprocess.Popen([sys.executable, '-W', 'ignore', '-m', 'legendary.cli', '-y'] + args,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', stdin=subprocess.DEVNULL)
+    lignes = []
+    for l in p.stdout:
+        m = re.search(r'Progress: ([0-9.]+)%', l) or re.search(r'Verification progress: \d+/\d+ \(([0-9.]+)%\)', l)
+        if m: avance(float(m.group(1)) / 100); continue
+        if l.strip(): lignes.append(l.rstrip()[:300]); del lignes[:-200]
+        if not TACHE or re.search(r'ERROR|CRITICAL|Install size|Download size|Finished', l): dire(l.rstrip()[:200])
+    if p.wait() != 0:
+        if TACHE:
+            for l in lignes[-12:]: dire('  | ' + l[:200])   # la fin de ce que Legendary a écrit, pour le journal
+        r = raison_legendary(lignes)
+        if r: dire('Pourquoi : ' + r[0].upper() + r[1:])
+        echec(f'{quoi} de {titre} a échoué' + (f' : {r}' if r else ''))
+
+# Une mise à jour attend-elle ce jeu ? Une ligne JSON pour Home : {"dispo", "version", "taille"} (taille à télécharger en octets,
+# estimée d'après les morceaux nouveaux ; absente si on ne sait pas). Ne télécharge et ne change rien, sauf la fiche remise sur Windows.
+def cmd_maj(app):
+    c = coeur()
+    if not c.login(): echec('pas connecté à Epic', 2)
+    i = c.get_installed_game(app)
+    if not i: echec(f'{app} n\'est pas installé')
+    fiche_windows(c, app, i)
+    try: a = c.get_asset(app, platform='Windows', update=True)
+    except Exception as e: echec(f'Epic ne répond pas ({type(e).__name__})', 5)
+    r = {'dispo': a.build_version != i.version, 'version': a.build_version, 'installee': i.version}
+    if r['dispo']:
+        try:
+            g = c.get_game(app, update_meta=False, platform='Windows'); neuf = c.load_manifest(c.get_cdn_manifest(g, 'Windows')[0])
+            vieux = c.lgd.load_manifest(app, i.version, 'Windows'); connus = {x.guid_num for x in c.load_manifest(vieux).chunk_data_list.elements} if vieux else None
+            if connus is not None: r['taille'] = sum(x.file_size for x in neuf.chunk_data_list.elements if x.guid_num not in connus)
+        except Exception: pass
+    dire(json.dumps(r, ensure_ascii=False))
+
 def cmd_installer(app):
     c = coeur()
     if not c.login(): echec('pas connecté à Epic', 2)
@@ -398,15 +457,19 @@ def cmd_installer(app):
     if not g: echec(f'{app} n\'est pas dans ta bibliothèque Epic')
     e = compat(app, g.app_title, None, g.namespace)
     if e and e.get('etat') == 'bloque': echec(f'{g.app_title} ne peut pas tourner sur Mac — {e.get("raison")}', 3)
-    etape(f'Téléchargement de {g.app_title}')
     (PC / 'jeux').mkdir(parents=True, exist_ok=True)
-    p = subprocess.Popen([sys.executable, '-W', 'ignore', '-m', 'legendary.cli', '-y', 'install', app, '--platform', 'Windows', '--base-path', str(PC / 'jeux'), '--skip-sdl'],
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', stdin=subprocess.DEVNULL)
-    for l in p.stdout:
-        m = re.search(r'Progress: ([0-9.]+)%', l)
-        if m: avance(float(m.group(1)) / 100)
-        elif not TACHE or re.search(r'ERROR|CRITICAL|Install size|Download size|Finished', l): dire(l.rstrip()[:200])
-    if p.wait() != 0: echec(f'le téléchargement de {g.app_title} a échoué (place sur le disque ? connexion ?)')
+    i = c.get_installed_game(app); verifier = bool(i and i.needs_verification); n = 2 if verifier else 1
+    if i: fiche_windows(c, app, i)
+    if verifier and c.lgd.load_manifest(app, i.version, 'Windows'):
+        # Legendary veut relire les fichiers avant de mettre à jour (jeu repris d'Obelisk, téléchargement coupé…) : on le fait d'abord,
+        # à part, pour que la mise à jour qui suit ne télécharge que ce qui a changé
+        etape(f'Vérification de {g.app_title}', 1, n)
+        legendary(['repair', app], g.app_title, 'la vérification')
+        etape(f'Téléchargement de {g.app_title}', 2, n)
+        legendary(['install', app, '--platform', 'Windows', '--base-path', str(PC / 'jeux'), '--skip-sdl'], g.app_title)
+    else:   # sans la liste des fichiers de la version installée, Legendary ne sait que comparer à la dernière version (--repair-and-update)
+        etape(f'Téléchargement de {g.app_title}')
+        legendary(['install', app, '--platform', 'Windows', '--base-path', str(PC / 'jeux'), '--skip-sdl'] + (['--repair-and-update'] if verifier else []), g.app_title)
     c = coeur(); i = c.get_installed_game(app)
     if not i or not Path(i.install_path).is_dir(): echec('Legendary ne retrouve pas le jeu installé')
     noter_jeu(app, g.app_title, i.install_path, g.namespace)
@@ -679,6 +742,7 @@ def main():
     elif c == 'importer': cmd_importer()
     elif c == 'images' and len(a) == 2: cmd_images(a[1])
     elif c == 'installer' and len(a) == 2: cmd_installer(a[1])
+    elif c == 'maj' and len(a) == 2: cmd_maj(a[1])
     elif c == 'oublier' and len(a) == 2: cmd_oublier(a[1])
     elif c == 'lancer' and len(a) >= 2: cmd_lancer(a[1], essai='--essai' in a[2:])
     elif c == 'ajouter-exe' and len(a) >= 2:
