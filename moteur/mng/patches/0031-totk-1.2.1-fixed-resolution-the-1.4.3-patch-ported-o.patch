@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Tue, 10 Nov 2026 12:24:32 +0100
-Subject: [PATCH 31/44] totk 1.2.1: fixed resolution (the 1.4.3 patch ported),
+Subject: [PATCH 31/49] totk 1.2.1: fixed resolution (the 1.4.3 patch ported),
  on by default
 
 1.2.1's dynamic resolution controller (main+0xcc26f4, 24 frame-time
@@ -18,10 +18,10 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeenf2po
  1 file changed, 25 insertions(+)
 
 diff --git a/games/totk/runtime/game_patches.c b/games/totk/runtime/game_patches.c
-index d9ce74bbc5b5a2a984b1226c362db29f3dd5ba55..cd17deb758422dd9bfaa812072af010080c21765 100644
+index 1a7ef260f570f3fe0965900f5f3771d712dbcad6..ee4df240ae593c229c30697daada21ab92a14038 100644
 --- a/games/totk/runtime/game_patches.c
 +++ b/games/totk/runtime/game_patches.c
-@@ -700,6 +700,30 @@ static void patch_shadow_res_121(Module *m) {
+@@ -724,6 +724,30 @@ static void patch_shadow_res_121(Module *m) {
  }
  #endif
  
@@ -52,11 +52,11 @@ index d9ce74bbc5b5a2a984b1226c362db29f3dd5ba55..cd17deb758422dd9bfaa812072af0100
  #if defined(TOTK_GAME_V121)
  /* Benchmark camera for 1.2.1 (survey sessions only; see game_patches_v143.c for the block on the data page at +0x100).
     1.2.1's look-at camera update stores eye, target and up into the camera in x20 at main+0xcb4390..0xcb4464 and then
-@@ -850,6 +874,7 @@ void runtime_game_patches(Module *m) {
+@@ -874,6 +898,7 @@ void runtime_game_patches(Module *m) {
                       (m->file_size + 0x3fff) & ~0x3fffULL); }
      patch_bench_cam(m);
      patch_shadow_res_121(m);
 +    patch_fixed_res_121(m);
- #else
-     if (aspect_requested()) runtime_fail("TOTK_ASPECT: only 1.2.1 and 1.4.3 so far");
- #endif
+ #elif TARGET_OS_OSX
+     /* Mac only: the iOS export (TOTK_EXPORT_IOS) runs these patches too, and 1.0.0 on iOS has no aspect stubs. */
+     if (!getenv("TOTK_EXPORT_IOS")) {   /* 1.0.0: camera setup/update load DefaultAspect, viewport setup/update divide width by height. */

@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <273038692+amas-cd@users.noreply.github.com>
 Date: Sat, 28 Nov 2026 01:25:35 +0100
-Subject: [PATCH] totk online: TOTK_ONLINE_DUMP keeps the raw streams exchanged
- with the server
+Subject: [PATCH 46/49] totk online: TOTK_ONLINE_DUMP keeps the raw streams
+ exchanged with the server
 
 <path>.send and <path>.recv, every byte in order. With it the server's protocol could be read (a table of message names,
 then packets "type, length, payload" with big-endian varints whose last byte has the high bit) and the RomFS files the

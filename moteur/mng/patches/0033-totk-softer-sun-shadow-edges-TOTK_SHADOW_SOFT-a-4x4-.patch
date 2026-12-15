@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Tue, 10 Nov 2026 11:40:41 +0000
-Subject: [PATCH 33/44] totk: softer sun-shadow edges (TOTK_SHADOW_SOFT), a 4x4
+Subject: [PATCH 33/49] totk: softer sun-shadow edges (TOTK_SHADOW_SOFT), a 4x4
  compare kernel
 
 The shadow pre-pass compares the sun's cascades with four bilinear taps; each
@@ -15,10 +15,10 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeenf2po
  1 file changed, 35 insertions(+)
 
 diff --git a/games/totk/third_party/d2r_gfx/gfx/nvn/totk_ssao.h b/games/totk/third_party/d2r_gfx/gfx/nvn/totk_ssao.h
-index d9597f1f933faa6029895cd9c941400510e8e45b..7025e96173b6f31f9539ebaec6d8b427669796df 100644
+index cfe8501355b1aaf92d20a7f21de0e56939d5e9d7..4e7b7d675fa0ffad1d43f6d1d899f87447ba1091 100644
 --- a/games/totk/third_party/d2r_gfx/gfx/nvn/totk_ssao.h
 +++ b/games/totk/third_party/d2r_gfx/gfx/nvn/totk_ssao.h
-@@ -282,6 +282,40 @@ static int ssao_entry(const char *key) {
+@@ -349,6 +349,40 @@ static int ssao_entry(const char *key) {
      for (int i = 0; i < (int)(sizeof k_ssao_keys / sizeof *k_ssao_keys); i++) if (!strncmp(key, k_ssao_keys[i].prefix, 16)) return i;
      return -1;
  }
@@ -59,7 +59,7 @@ index d9597f1f933faa6029895cd9c941400510e8e45b..7025e96173b6f31f9539ebaec6d8b427
  static NSString *ssao_patch_src(NvShader *o, NSString *src, int i, const char **why) {
      const int slot = k_ssao_keys[i].slot;
      if ([src rangeOfString:[NSString stringWithFormat:@"_c1)._m0[%d]", slot]].location != NSNotFound) { *why = "the stock source reads the parameter slot"; return nil; }
-@@ -298,6 +332,7 @@ static NSString *ssao_patch_src(NvShader *o, NSString *src, int i, const char **
+@@ -365,6 +399,7 @@ static NSString *ssao_patch_src(NvShader *o, NSString *src, int i, const char **
      NSString *out = [src stringByReplacingOccurrencesOfString:at withString:[NSString stringWithFormat:@"%s\n%@", k_ssao_keys[i].helper, at]];
      out = [out stringByReplacingOccurrencesOfString:store withString:@(k_ssao_keys[i].call)];
      if (sstore) out = [out stringByReplacingOccurrencesOfString:sstore withString:@(k_ssao_keys[i].shadow_call)];

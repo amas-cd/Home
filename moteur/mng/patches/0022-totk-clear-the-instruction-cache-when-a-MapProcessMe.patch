@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Mon, 9 Nov 2026 10:38:23 +0000
-Subject: [PATCH 22/44] totk: clear the instruction cache when a
+Subject: [PATCH 22/49] totk: clear the instruction cache when a
  MapProcessMemory alias is unmapped
 
 A mod that installs a hook after its init writes the code through an alias;
@@ -14,10 +14,10 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeenf2po
  1 file changed, 5 insertions(+)
 
 diff --git a/games/totk/runtime/services.c b/games/totk/runtime/services.c
-index 1000f2ca77b7f95ec8c52f868e01f70028098c3e..82d0f2f9b9b8c618aa65bec313d829ec8f957f51 100644
+index 1d173d2ad65d5575108159fcf67df6d7c7f0ea41..b22026b9ee857369a9798d12d3b2a4624d9cd50e 100644
 --- a/games/totk/runtime/services.c
 +++ b/games/totk/runtime/services.c
-@@ -455,6 +455,8 @@ uint64_t runtime_svc_inner(unsigned num,uint64_t *r,const char *module,uint64_t
+@@ -459,6 +459,8 @@ uint64_t runtime_svc_inner(unsigned num,uint64_t *r,const char *module,uint64_t
  uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset){uint64_t v=runtime_svc_inner(num,r,module,offset);runtime_core_checkpoint();return v;}
  #define runtime_svc runtime_svc_inner
  #endif
@@ -26,7 +26,7 @@ index 1000f2ca77b7f95ec8c52f868e01f70028098c3e..82d0f2f9b9b8c618aa65bec313d829ec
  uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset) {
   runtime_core_checkpoint();
   // Successful SVCs occur several times per frame. Keep the detailed trace available
-@@ -586,6 +588,7 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
+@@ -593,6 +595,7 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
    if(kr==KERN_SUCCESS&&target!=dst-d){fprintf(stderr,"[totk] MapProcessMemory: the kernel moved the alias to %#llx\n",(unsigned long long)target);kr=KERN_INVALID_ADDRESS;}
    if(kr==KERN_SUCCESS)kr=mach_vm_protect(mach_task_self(),target,len,FALSE,VM_PROT_READ|VM_PROT_WRITE);
    fprintf(stderr,"[totk] MapProcessMemory %#llx -> %#llx (+%#llx)%s: %s\n",(unsigned long long)src,(unsigned long long)dst,(unsigned long long)size,d?" (4 KiB offset kept)":"",kr==KERN_SUCCESS?"ok (rw alias)":mach_error_string(kr));
@@ -34,7 +34,7 @@ index 1000f2ca77b7f95ec8c52f868e01f70028098c3e..82d0f2f9b9b8c618aa65bec313d829ec
    r[0]=kr==KERN_SUCCESS?0:0xd401;return r[0]; }
   case 0x75: {
    uint64_t dst=r[0],handle=r[1],size=r[3];
-@@ -593,6 +596,8 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
+@@ -600,6 +603,8 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
    if((dst|size)&4095||!size){r[0]=0xcc01;return r[0];}
    /* back to a reservation, as the region was before the alias (PROT_NONE keeps the address space shape the guest expects);
       the whole 16 KiB pages the alias took (see 0x74) */

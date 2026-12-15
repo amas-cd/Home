@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Tue, 10 Nov 2026 22:39:04 +0000
-Subject: [PATCH 37/44] totk: a mod's hooks written after the constructors are
+Subject: [PATCH 37/49] totk: a mod's hooks written after the constructors are
  watched every 250 ms and their instruction cache invalidated
 
 TOTK Online installs more hooks once the game runs (its renderer, its Python plugins' code patcher, the puppets' syncs).
@@ -18,19 +18,19 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeEnf2po
  1 file changed, 40 insertions(+), 1 deletion(-)
 
 diff --git a/games/totk/runtime/loader.c b/games/totk/runtime/loader.c
-index ea560c999f31542383330782a4b34071fdee7bcf..6497e803d83a5c73880d8c32dccaaa84be575cf1 100644
+index d9431f6229f0d0288f704ca47a259babf5682a40..35cb089fb2a279b19f62ecf4f702d1e4c3f6d437 100644
 --- a/games/totk/runtime/loader.c
 +++ b/games/totk/runtime/loader.c
-@@ -22,6 +22,8 @@
- #include "game_patches.h"
+@@ -24,6 +24,8 @@
  #include "game_version.h"
+ #include "symbol_bind.h"   /* rtld's rule for which definition a symbol reference binds to (relocate) */
  #include <errno.h>
 +#include <pthread.h>
 +#include <pthread/qos.h>
  pthread_key_t runtime_keys[8];
  static uint64_t timer_calls, svc_calls;
- _Noreturn void runtime_fail(const char *message) { fprintf(stderr,"[totk] FAIL: %s\n",message); exit(1); }
-@@ -683,7 +685,43 @@ static void hook_survey(int take) {
+ _Noreturn void runtime_fail(const char *message) { fprintf(stderr,"[totk] FAIL: %s\n",message); mng_fail(1, "exit-fail", "%s", message); }
+@@ -808,7 +810,43 @@ static void hook_survey(int take) {
      if(verbose&&shown<64){uint32_t was,now;memcpy(&was,code_snapshot[i]+k,4);memcpy(&now,m->base+k,4);fprintf(stderr,"[totk] mod wrote %s+%#zx: %08x -> %08x\n",m->name,k,was,now);shown++;}}
     else if(run_end&&run_end<=k){sys_icache_invalidate(m->base+run_start,run_end-run_start);run_end=0;}}
    if(total)fprintf(stderr,"[totk] mod wrote %u instruction word(s) in %s; instruction cache invalidated at the executable addresses\n",total,m->name);
@@ -75,7 +75,7 @@ index ea560c999f31542383330782a4b34071fdee7bcf..6497e803d83a5c73880d8c32dccaaa84
  }
  static void module_inits(void) {
   fprintf(stderr,"[totk] SDK startup returned; running module constructors\n");
-@@ -691,6 +729,7 @@ static void module_inits(void) {
+@@ -816,6 +854,7 @@ static void module_inits(void) {
   for(unsigned i=0;i<NM;i++){char detail[128];snprintf(detail,sizeof detail,TOTK_UI("运行 %s 游戏模块初始化代码（%u/%u）","Running the %s game module initializers (%u/%u)"),modules[i].name,i+1,(unsigned)NM);runtime_boot_status(TOTK_UI("初始化游戏模块","Initializing game modules"),detail);fprintf(stderr,"[totk] ENTER %s DT_INIT\n",modules[i].name);((void(*)(void))(modules[i].base+modules[i].init))();uint32_t state=2;if(modules[i].ctor_flag){memcpy(&state,modules[i].base+modules[i].ctor_flag,4);need(state==2,"DT_INIT deferred or skipped constructors");}   /* a mod module (ctor_flag 0) has no nnsdk state word */
   fprintf(stderr,"[totk] RETURN %s DT_INIT state=%u init_array_count=%llu\n",modules[i].name,state,(unsigned long long)(modules[i].init_size/8));}
   hook_survey(0);

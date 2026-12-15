@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Sun, 8 Nov 2026 22:40:04 +0000
-Subject: [PATCH 07/44] runtime: rtld's module list for a mod module
+Subject: [PATCH 07/49] runtime: rtld's module list for a mod module
  (g_pAutoLoadList), modules placed in Horizon's address order, GetInfo 65001,
  ArbitrateLock/Unlock
 
@@ -17,10 +17,10 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeEnf2po
  2 files changed, 77 insertions(+), 2 deletions(-)
 
 diff --git a/games/totk/runtime/loader.c b/games/totk/runtime/loader.c
-index b0a334c4f2045568f8db92db3dc0dd16e81d4030..eac2338fdada69e57b9ca6cf1bf89472843e5c52 100644
+index 4daacf5e2a05eeaf26d76491e656c916e0197885..1a2f91e3f1ff88715f728f6b468f8fc40872adb7 100644
 --- a/games/totk/runtime/loader.c
 +++ b/games/totk/runtime/loader.c
-@@ -232,6 +232,19 @@ static void map_module(Module *m,const char *dir) {
+@@ -276,6 +276,19 @@ static void map_module(Module *m,const char *dir) {
   fprintf(stderr,"[totk] mapped embedded %s at %p size=%zu symbols=%u\n",m->name,m->base,m->size,m->nsym);
  }
  #else
@@ -40,7 +40,7 @@ index b0a334c4f2045568f8db92db3dc0dd16e81d4030..eac2338fdada69e57b9ca6cf1bf89472
  static void map_module(Module *m,const char *dir) {
   char path[4096];need(snprintf(path,sizeof(path),"%s/%s.patched.bin",dir,m->name)<(int)sizeof(path),"image path");
   FILE *f=fopen(path,"rb");need(f!=NULL,"open patched module");
-@@ -239,8 +252,9 @@ static void map_module(Module *m,const char *dir) {
+@@ -283,8 +296,9 @@ static void map_module(Module *m,const char *dir) {
   /* The main module gets one private, writable page after its rewritten image. The
      real-time frame-step patch reads its two floats from this page via ADRP. */
   m->size=page_up(m->file_size)+(!strcmp(m->name,"main")?0x4000:0);
@@ -52,7 +52,7 @@ index b0a334c4f2045568f8db92db3dc0dd16e81d4030..eac2338fdada69e57b9ca6cf1bf89472
   unsigned char digest[32];CC_SHA256(m->base,(CC_LONG)m->file_size,digest);char hex[65];
   for(unsigned i=0;i<32;i++)snprintf(hex+i*2,3,"%02x",digest[i]);
   need(!strcmp(hex,m->digest),"image SHA256 differs from verified rewrite");
-@@ -297,6 +311,45 @@ static void relocate(Module *m) {
+@@ -414,6 +428,45 @@ static void relocate(Module *m) {
    memcpy(m->base+r->where,&v,8);
   }
  }
@@ -98,7 +98,7 @@ index b0a334c4f2045568f8db92db3dc0dd16e81d4030..eac2338fdada69e57b9ca6cf1bf89472
  static void verify_identity(int negative) {
   unsigned checked=0;void *original=required("nnMain");
   for(unsigned i=0;i<NM;i++)for(unsigned j=0;j<modules[i].nreloc;j++) {
-@@ -642,8 +695,12 @@ int main(int argc,char **argv) {
+@@ -782,11 +835,15 @@ int main(int argc,char **argv) {
   runtime_hle_stack_init((uint64_t)runtime_keys[4]*8);
   need(pthread_key_create(&environment_key,environment_destroy)==0,"thread environment key");
   load_tables();
@@ -106,16 +106,19 @@ index b0a334c4f2045568f8db92db3dc0dd16e81d4030..eac2338fdada69e57b9ca6cf1bf89472
 + place_modules();
 +#endif
   for(unsigned i=0;i<NM;i++)map_module(&modules[i],argv[1]);
+ #ifdef GAME_LOADS_NRO
+  runtime_rewritten_dir=argv[1];
+ #endif
   for(unsigned i=0;i<NM;i++)relocate(&modules[i]);
 + rtld_module_list();
-  for(unsigned i=0;i<NM;i++)if(!strcmp(modules[i].name,"main"))runtime_game_patches(&modules[i]);
- #if !TARGET_OS_IPHONE
-  if(!strcmp(argv[2],"export-ios")){const char *out=getenv("TOTK_EXPORT_IOS");need(out!=NULL,"export-ios needs TOTK_EXPORT_IOS=<dir>");export_ios_text(argv[1],out);return 0;}
+  for(unsigned i=0;i<NM;i++)if(modules[i].interposed)fprintf(stderr,"[loader] %s: %u references bound to an earlier module's definition, as rtld binds them (first: %s)\n",
+   modules[i].name,modules[i].interposed,modules[i].first_interposed);
+ #ifdef GAME_LOADS_NRO
 diff --git a/games/totk/runtime/services.c b/games/totk/runtime/services.c
-index 5849f24fc7083c747bca04e9221459ef740a8cc5..8f11ac900b81daa3ead9089b90d4137d1ff8d615 100644
+index 23c768d47d14319ca9f5a11e42cd9bf302e4d2e8..497b6bb7d6fa94c35b36e06a63a1dd1a00e2f982 100644
 --- a/games/totk/runtime/services.c
 +++ b/games/totk/runtime/services.c
-@@ -229,6 +229,7 @@ static void memory_init(void) {
+@@ -230,6 +230,7 @@ static void memory_init(void) {
   * The leading/trailing partial source pages cannot be isolated on this host.
   */
  static pthread_mutex_t memory_lock=PTHREAD_MUTEX_INITIALIZER;
@@ -123,7 +126,7 @@ index 5849f24fc7083c747bca04e9221459ef740a8cc5..8f11ac900b81daa3ead9089b90d4137d
  typedef struct{uint64_t dst,src,size;} StackMap;static StackMap stack_maps[4096];static unsigned nstack_maps;
  static int overlaps(uint64_t a,uint64_t n,uint64_t b,uint64_t m){return a<b+m&&b<a+n;}
  static uint64_t stack_move(int unmap,uint64_t dst,uint64_t src,uint64_t size){
-@@ -493,6 +494,9 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
+@@ -497,6 +498,9 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
       which the host replaces: no remote region, no remote memory. */
    case 25:case 26:case 27:value=0;break;
    case 29:case 30:case 31:case 32:value=0;break;
@@ -133,7 +136,7 @@ index 5849f24fc7083c747bca04e9221459ef740a8cc5..8f11ac900b81daa3ead9089b90d4137d
    case 33:value=0x1000;break;
    default:fprintf(stderr,"unknown GetInfo id %u\n",id);runtime_fail("GetInfo id not implemented");
    }
-@@ -535,6 +539,20 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
+@@ -542,6 +546,20 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
   case 0x0c: r[0]=0;r[1]=44;return 0;
   case 0x0e: r[0]=0;r[1]=0;r[2]=15;return 0;
   case 0x25: {uint64_t id;pthread_threadid_np(NULL,&id);r[0]=0;r[1]=id;return 0;}

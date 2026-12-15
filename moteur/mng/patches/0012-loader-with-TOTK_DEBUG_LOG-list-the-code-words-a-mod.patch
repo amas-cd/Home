@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Sun, 8 Nov 2026 23:29:08 +0000
-Subject: [PATCH 12/44] loader: with TOTK_DEBUG_LOG, list the code words a mod
+Subject: [PATCH 12/49] loader: with TOTK_DEBUG_LOG, list the code words a mod
  module changed in the retail modules (its hooks)
 
 Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
@@ -11,10 +11,10 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeEnf2po
  1 file changed, 21 insertions(+)
 
 diff --git a/games/totk/runtime/loader.c b/games/totk/runtime/loader.c
-index a78986b4e0cac67834fa5cdbd0fceccaca0895d9..7dfdb562c353e96b5512d3aaf35a97b227165fea 100644
+index a4ccad8bd5f73a19ca5d180204e72cf7de10ae94..752fb0cfc0a547288f3a9c8f306dfddbca7090ac 100644
 --- a/games/totk/runtime/loader.c
 +++ b/games/totk/runtime/loader.c
-@@ -629,10 +629,31 @@ uintptr_t runtime_frame_controller_return_pc(void) {
+@@ -754,10 +754,31 @@ uintptr_t runtime_frame_controller_return_pc(void) {
  }
  uint64_t runtime_image_bytes(void) { uint64_t total=0;for(unsigned i=0;i<NM;i++)total+=modules[i].key_off;return page_up(total); }
  static void loader_ready(void) { fprintf(stderr,"[totk] rtld callback: modules linked\n"); }

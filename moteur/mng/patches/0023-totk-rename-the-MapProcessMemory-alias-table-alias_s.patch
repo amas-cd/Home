@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Mon, 9 Nov 2026 10:40:01 +0000
-Subject: [PATCH 23/44] totk: rename the MapProcessMemory alias table
+Subject: [PATCH 23/49] totk: rename the MapProcessMemory alias table
  (alias_size is taken)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -11,10 +11,10 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeenf2po
  1 file changed, 3 insertions(+), 3 deletions(-)
 
 diff --git a/games/totk/runtime/services.c b/games/totk/runtime/services.c
-index 82d0f2f9b9b8c618aa65bec313d829ec8f957f51..3c5f7fb1e838f64a1426796522902252d6ebd3ce 100644
+index b22026b9ee857369a9798d12d3b2a4624d9cd50e..f6970ff8ff141a9900d4f851d0f3451080e49ac3 100644
 --- a/games/totk/runtime/services.c
 +++ b/games/totk/runtime/services.c
-@@ -456,7 +456,7 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
+@@ -460,7 +460,7 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
  #define runtime_svc runtime_svc_inner
  #endif
  #include <libkern/OSCacheControl.h>
@@ -23,7 +23,7 @@ index 82d0f2f9b9b8c618aa65bec313d829ec8f957f51..3c5f7fb1e838f64a1426796522902252
  uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset) {
   runtime_core_checkpoint();
   // Successful SVCs occur several times per frame. Keep the detailed trace available
-@@ -588,7 +588,7 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
+@@ -595,7 +595,7 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
    if(kr==KERN_SUCCESS&&target!=dst-d){fprintf(stderr,"[totk] MapProcessMemory: the kernel moved the alias to %#llx\n",(unsigned long long)target);kr=KERN_INVALID_ADDRESS;}
    if(kr==KERN_SUCCESS)kr=mach_vm_protect(mach_task_self(),target,len,FALSE,VM_PROT_READ|VM_PROT_WRITE);
    fprintf(stderr,"[totk] MapProcessMemory %#llx -> %#llx (+%#llx)%s: %s\n",(unsigned long long)src,(unsigned long long)dst,(unsigned long long)size,d?" (4 KiB offset kept)":"",kr==KERN_SUCCESS?"ok (rw alias)":mach_error_string(kr));
@@ -32,7 +32,7 @@ index 82d0f2f9b9b8c618aa65bec313d829ec8f957f51..3c5f7fb1e838f64a1426796522902252
    r[0]=kr==KERN_SUCCESS?0:0xd401;return r[0]; }
   case 0x75: {
    uint64_t dst=r[0],handle=r[1],size=r[3];
-@@ -597,7 +597,7 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
+@@ -604,7 +604,7 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
    /* back to a reservation, as the region was before the alias (PROT_NONE keeps the address space shape the guest expects);
       the whole 16 KiB pages the alias took (see 0x74) */
    /* code written through the alias (a mod's hooks after its init) runs from the source: its instruction cache is cleared here */

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Mon, 9 Nov 2026 09:53:12 +0000
-Subject: [PATCH 16/44] frontend: TOTK_FULLSCREEN=1 starts in macOS fullscreen
+Subject: [PATCH 16/49] frontend: TOTK_FULLSCREEN=1 starts in macOS fullscreen
  on the launcher's display (TOTK_SCREEN_ID)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -11,13 +11,13 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeenf2po
  1 file changed, 9 insertions(+), 1 deletion(-)
 
 diff --git a/games/totk/runtime/frontend.m b/games/totk/runtime/frontend.m
-index 6191560d76d62f6f3266cbeeede342616d1f1ef3..cd0da3262c02b5d45087170ee28a7c2b73845551 100644
+index d018c159084a1501f67297c7c8fd9bfa92fcf1fb..67d02e245e23de89e9feb81617ae6f2bbe427993 100644
 --- a/games/totk/runtime/frontend.m
 +++ b/games/totk/runtime/frontend.m
-@@ -821,7 +821,15 @@ corners by the present encoder (gfx/nvn/fps_overlay.c). The box sits under the o
-   if(window.level==NSFloatingWindowLevel){NSRect f=window.frame;[window setFrameOrigin:NSMakePoint(NSMaxX(vis)-f.size.width,NSMaxY(vis)-f.size.height)];}   /* TOTK_WINDOW_FLOAT: top-right corner */
+@@ -903,7 +903,15 @@ corners by the present encoder (gfx/nvn/fps_overlay.c). The box sits under the o
    front_sync_drawable();
-   if(assume_focus()){[window orderFrontRegardless];}else{[window makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];}   /* in front of other apps' windows, keyboard left alone */
+   if(no_raise()){[window orderBack:nil];}else if(assume_focus()){[window orderFrontRegardless];}else{[window makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];}   /* in front of other apps' windows, keyboard left alone */
+   front_start_fullscreen();   /* --fullscreen / MNG_FULLSCREEN / fullscreen.txt (#2357) */
 -  if(borderlessScreen){[window setFrame:borderlessScreen.frame display:YES];dispatch_async(dispatch_get_main_queue(),^{[window setFrame:borderlessScreen.frame display:YES];});}   /* TOTK_BORDERLESS: [window center] above and the first ordering go to the key window's screen; the chosen screen wins */
 +  if(borderlessScreen){[window setFrame:borderlessScreen.frame display:YES];dispatch_async(dispatch_get_main_queue(),^{[window setFrame:borderlessScreen.frame display:YES];});}
 +  /* TOTK_FULLSCREEN=1 (a launcher such as Salon): macOS fullscreen from the start, on the launcher's display (TOTK_SCREEN_ID): the window is

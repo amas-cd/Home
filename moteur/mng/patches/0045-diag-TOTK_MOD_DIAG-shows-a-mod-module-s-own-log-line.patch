@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <273038692+amas-cd@users.noreply.github.com>
 Date: Fri, 27 Nov 2026 23:57:49 +0100
-Subject: [PATCH] diag: TOTK_MOD_DIAG shows a mod module's own log lines and
- probes its code
+Subject: [PATCH 45/49] diag: TOTK_MOD_DIAG shows a mod module's own log lines
+ and probes its code
 
 TOTK Online, 1.2.1: hits given to the other players arrive, hits received from them do nothing on the Mac. The mod's
 release build formats its log lines ("Received hit for : ...") and drops them, so the log could not say where a received
@@ -19,10 +19,10 @@ Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
  1 file changed, 85 insertions(+)
 
 diff --git a/games/totk/runtime/loader.c b/games/totk/runtime/loader.c
-index 6497e803d83a5c73880d8c32dccaaa84be575cf1..a4adea9a5943d902f4672934757cdf48aabe12dc 100644
+index 35cb089fb2a279b19f62ecf4f702d1e4c3f6d437..c69ea8cd875bbeb773ffb5790bcaf5d065c53250 100644
 --- a/games/totk/runtime/loader.c
 +++ b/games/totk/runtime/loader.c
-@@ -527,8 +527,90 @@ static int stale_target_reference(int num,siginfo_t *info,ucontext_t *u){
+@@ -645,8 +645,90 @@ static int stale_target_reference(int num,siginfo_t *info,ucontext_t *u){
   return 1;
  }
  #endif
@@ -113,13 +113,13 @@ index 6497e803d83a5c73880d8c32dccaaa84be575cf1..a4adea9a5943d902f4672934757cdf48
  #if !TARGET_OS_IPHONE
   if(num==SIGTRAP){extern int runtime_mem_scan_trap(void *);if(runtime_mem_scan_trap(context))return;}   /* mscan watch (diagnostic, runtime/mem_scan.h) */
  #endif
-@@ -810,6 +892,9 @@ int main(int argc,char **argv) {
+@@ -954,6 +1036,9 @@ int main(int argc,char **argv) {
+  runtime_rewritten_dir=argv[1];
  #endif
-  for(unsigned i=0;i<NM;i++)map_module(&modules[i],argv[1]);
   for(unsigned i=0;i<NM;i++)relocate(&modules[i]);
 +#if !TARGET_OS_IPHONE
 + mod_diag_install();
 +#endif
   rtld_module_list();
-  for(unsigned i=0;i<NM;i++)if(!strcmp(modules[i].name,"main"))runtime_game_patches(&modules[i]);
- #if !TARGET_OS_IPHONE
+  for(unsigned i=0;i<NM;i++)if(modules[i].interposed)fprintf(stderr,"[loader] %s: %u references bound to an earlier module's definition, as rtld binds them (first: %s)\n",
+   modules[i].name,modules[i].interposed,modules[i].first_interposed);

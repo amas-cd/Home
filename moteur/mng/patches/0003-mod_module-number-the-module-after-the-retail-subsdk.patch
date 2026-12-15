@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <anas@local>
 Date: Sun, 8 Nov 2026 21:50:43 +0000
-Subject: [PATCH 03/44] mod_module: number the module after the retail subsdks
+Subject: [PATCH 03/49] mod_module: number the module after the retail subsdks
  (modules.json), drop stale copies
 
 ---

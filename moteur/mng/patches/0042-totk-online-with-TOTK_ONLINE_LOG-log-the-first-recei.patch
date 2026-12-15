@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Wed, 11 Nov 2026 12:40:04 +0000
-Subject: [PATCH 42/44] totk online: with TOTK_ONLINE_LOG, log the first
+Subject: [PATCH 42/49] totk online: with TOTK_ONLINE_LOG, log the first
  received chunk that carries a plugin's source or name (BasicUIs, client.py,
  icons)
 

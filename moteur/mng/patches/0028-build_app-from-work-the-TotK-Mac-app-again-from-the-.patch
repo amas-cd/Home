@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Mon, 9 Nov 2026 13:04:10 +0000
-Subject: [PATCH 28/44] build_app: --from-work, the TotK Mac app again from the
+Subject: [PATCH 28/49] build_app: --from-work, the TotK Mac app again from the
  work folder alone (no game file or keys)
 
 A code mod or a new runtime goes into the app from the ExeFS and RomFS an earlier build extracted and
@@ -15,10 +15,10 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeEnf2po
  1 file changed, 63 insertions(+), 3 deletions(-)
 
 diff --git a/build_app.py b/build_app.py
-index 42c4c8cf719a9f2968e2aac509ba38535eb5b409..c1b7feb50b96e8881aa6ad5a689b8a80d9e4a07c 100644
+index c483ddd11e99247b43dcd5f4fccf03f726dd005b..4871035b6c06cb435da8167a9d5cb8ab1eba3c3a 100644
 --- a/build_app.py
 +++ b/build_app.py
-@@ -832,8 +832,10 @@ def step_code(tree, game, keys, env, logs, *, version="v0", mod=None, mod_module
+@@ -893,8 +893,10 @@ def step_code(tree, game, keys, env, logs, *, version="v0", mod=None, mod_module
      exefs = tree / f'extracted/{version}/exefs'
      want = expected['exefs_sha256']
      manifest = exefs.parent / 'extraction-manifest.json'
@@ -31,7 +31,7 @@ index 42c4c8cf719a9f2968e2aac509ba38535eb5b409..c1b7feb50b96e8881aa6ad5a689b8a80
      if why:
          say(f'1/4 code: extracting the ExeFS from the game file ({why})')
          if exefs.exists():
-@@ -1270,6 +1272,8 @@ def step_update_data(tree, game, update, keys, logs, *, version, mod=None, nativ
+@@ -1331,6 +1333,8 @@ def step_update_data(tree, game, update, keys, logs, *, version, mod=None, nativ
      folder = tree/f'extracted/{version}/romfs'
      index = folder/'index.json'
      why = romfs_mismatch(folder, expected, need_pass=True)
@@ -40,7 +40,7 @@ index 42c4c8cf719a9f2968e2aac509ba38535eb5b409..c1b7feb50b96e8881aa6ad5a689b8a80
      if why and not adopt_game_data(tree, app, version, folder, logs):
          hactool = build_hactool(tree, logs)
          if folder.exists():
-@@ -3394,8 +3398,11 @@ def mac_game_data(args, device_app):
+@@ -3698,8 +3702,11 @@ def mac_game_data(args, device_app):
  def parse_args(argv):
      ap = argparse.ArgumentParser(description='Build a native Mac app or unsigned iPhone/iPad IPA from TOTK base 1.0.0 (XCI/NSP), optionally with the separate 1.2.1 or 1.4.3 update; or a Mac app from Breath of the Wild: a combined 1.6.0 card image, or a base NSP with its separate 1.6.0 or 1.9.0 update NSP and optional add-on content NSPs (--dlc).',
                                   epilog='example: python3 build_app.py ~/Games/totk.xci -k ~/keys/prod.keys')
@@ -53,7 +53,7 @@ index 42c4c8cf719a9f2968e2aac509ba38535eb5b409..c1b7feb50b96e8881aa6ad5a689b8a80
      ap.add_argument('--update', type=Path, help='separate supported cumulative update NSP/NSZ; outputs the same single app (Breath of the Wild: the 1.9.0 update NSP, not for a card image)')
      ap.add_argument('--dlc', type=Path, action='append', metavar='DLC.nsp', help='Breath of the Wild with a separate 1.6.0 or 1.9.0 --update: an add-on content (DLC) NSP; repeat for the second pack (01007EF00011F001, 01007EF00011F002); each is optional, and a pack left out is not in the app; such a build takes its packs from --dlc only, also when the game file is a card image')
      ap.add_argument('--platform', choices=('macos','ios','visionos'), default='macos', help='build a macOS app (default), unsigned iPhone/iPad IPA, or native Vision Pro IPA')
-@@ -3479,8 +3486,61 @@ def check_nup(source):
+@@ -3793,8 +3800,61 @@ def check_nup(source):
      return title
  
  

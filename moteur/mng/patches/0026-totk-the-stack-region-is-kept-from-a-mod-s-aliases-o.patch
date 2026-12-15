@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Mon, 9 Nov 2026 11:32:50 +0000
-Subject: [PATCH 26/44] totk: the stack region is kept from a mod's aliases
+Subject: [PATCH 26/49] totk: the stack region is kept from a mod's aliases
  only
 
 The SDK's CreateThread finds its stacks' places with QueryMemory in that
@@ -14,12 +14,12 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeenf2po
  1 file changed, 6 insertions(+), 3 deletions(-)
 
 diff --git a/games/totk/runtime/services.c b/games/totk/runtime/services.c
-index df01c70cd03dd94b58d107a9faebc447eacac597..8fd8bb32979d3e7d0428b93852aeb62810e17e76 100644
+index 2c5a2fd7ac84a28cd7155b459038843664a83b3e..cf6b9201a69a2e2da1a3a0b2489335409ffd097a 100644
 --- a/games/totk/runtime/services.c
 +++ b/games/totk/runtime/services.c
-@@ -518,12 +518,15 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
-   else if(!addr){base=0;size=ASLR_START;state=0;perm=0;}
-   else if(runtime_module_query(addr,&base,&size,&state,&perm,&attr)){}
+@@ -525,12 +525,15 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
+   else if(runtime_ro_query(addr,&base,&size,&state,&perm,&attr)){}   /* an NRO loaded through nn::ro (ro_host.c) */
+ #endif
    else {state=3;perm=5;}
 -  /* The guest stack region (thread stacks are carved from it as threads start) and the read-write aliases MapProcessMemory
 -     made are not free, and no free block runs over them: TOTK Online's mod took a free block below the heap for its 45 MiB

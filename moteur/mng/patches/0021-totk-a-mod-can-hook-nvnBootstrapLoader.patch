@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Mon, 9 Nov 2026 10:37:46 +0000
-Subject: [PATCH 21/44] totk: a mod can hook nvnBootstrapLoader
+Subject: [PATCH 21/49] totk: a mod can hook nvnBootstrapLoader
 
 TOTK Online inline-hooks nvnBootstrapLoader (found through rtld's module
 list) to wrap nvnDeviceGetProcAddress and nvnCommandBufferInitialize, where
@@ -17,11 +17,11 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeenf2po
  1 file changed, 29 insertions(+)
 
 diff --git a/games/totk/runtime/loader.c b/games/totk/runtime/loader.c
-index 8d88f23cdab323285348480660e476f080c31216..74ee1eb84fead0e50aa98f40232774f1261e79fc 100644
+index 4ee0b87336b328ea55ec9fd5f1d38dfdc478c1e0..ca7283b720bba7629bdae7e6482ef96adb1f827d 100644
 --- a/games/totk/runtime/loader.c
 +++ b/games/totk/runtime/loader.c
-@@ -286,6 +286,33 @@ static void export_ios_text(const char *rewritten,const char *out) {
-   printf("%s text_bytes=%zu patched_words=%u patch_area_bytes=%zu patched_words=%u\n",m->name,n,diff,p1-p0,pdiff);}
+@@ -391,6 +391,33 @@ static void lazy_ready(void){
+  if(lazy_count)fprintf(stderr,"[totk] %u imports bound at their first call (defined by modules loaded later)\n",lazy_count);
  }
  #endif
 +/* Host replacements a mod hooks by name. An exlaunch-style mod (TOTK Online) finds nvnBootstrapLoader through rtld's module list and
@@ -52,17 +52,17 @@ index 8d88f23cdab323285348480660e476f080c31216..74ee1eb84fead0e50aa98f40232774f1
 + return host;
 +}
  static void relocate(Module *m) {
-  for(unsigned i=0;i<m->nreloc;i++) {
-   const Reloc *r=&m->relocs[i];
-@@ -297,6 +324,7 @@ static void relocate(Module *m) {
+  const uint8_t *dynsym=symbol_table_of(m->base,m->key_off,m->data_off,m->nsym);
+  need(dynsym!=NULL,"module dynamic symbol table (MOD0, DT_SYMTAB)");
+@@ -404,6 +431,7 @@ static void relocate(Module *m) {
     const Symbol *s=&m->symbols[r->symbol];void *p=r->kind==1026?runtime_observer(s->name):NULL;const char *how=p?"observer":NULL;
     if(!p){p=runtime_override(s->name);if(p)how="host";}
     if(p)p=runtime_hle_wrap_named(p,s->name);   /* host replacements run on the thread's host stack */
 +   if(p&&hookable(s->name))p=hookable_entry(s->name,p);
-    if(!p){p=s->defined?(s->value<m->key_off?m->base+s->value:NULL):runtime_symbol(s->name);if(p)how=s->defined?"own":"game";}
-    if(m->ctor_flag==0&&!s->defined&&getenv("TOTK_DEBUG_LOG"))fprintf(stderr,"[totk] %s: import %s -> %s%s\n",m->name,s->name,how?how:"0",r->kind==1026?" (plt)":"");   /* a mod module's imports, for the log */
-    if(!p&&s->binding!=2){
-@@ -350,6 +378,7 @@ static void rtld_module_list(void) {
+    if(!p) {   /* symbol_bind.h: default visibility binds the first definition in load order, as rtld does */
+     uint64_t value;unsigned visibility=symbol_visibility(dynsym,r->symbol,&value);
+     need(value==s->value,"module dynamic symbol table differs from the game tables");
+@@ -468,6 +496,7 @@ static void rtld_module_list(void) {
     size_t n=o->hash_nchain;uint8_t *copy=malloc(n*24);need(copy!=NULL,"symbol table copy");memcpy(copy,o->dynsym,n*24);unsigned replaced=0;
     for(size_t k=1;k<n;k++){uint32_t nm;uint16_t shndx;memcpy(&nm,copy+k*24,4);memcpy(&shndx,copy+k*24+6,2);
      if(!shndx||nm>=o->dynstr_size)continue;const char *name=(const char *)o->dynstr+nm;

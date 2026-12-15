@@ -1,21 +1,21 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Sun, 8 Nov 2026 23:07:22 +0000
-Subject: [PATCH 09/44] loader: log how each import of a mod module is resolved
+Subject: [PATCH 09/49] loader: log how each import of a mod module is resolved
  (TOTK_DEBUG_LOG)
 
 Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeEnf2po
 ---
- games/totk/runtime/loader.c      | 7 ++++---
+ games/totk/runtime/loader.c      | 6 ++++--
  games/totk/runtime/online_host.c | 2 +-
- 2 files changed, 5 insertions(+), 4 deletions(-)
+ 2 files changed, 5 insertions(+), 3 deletions(-)
 
 diff --git a/games/totk/runtime/loader.c b/games/totk/runtime/loader.c
-index eac2338fdada69e57b9ca6cf1bf89472843e5c52..f1ced02675b636769528517c05f727d1313808c9 100644
+index 1a2f91e3f1ff88715f728f6b468f8fc40872adb7..1e6b769e087a435ecead20fd43fe4a55d84820c9 100644
 --- a/games/totk/runtime/loader.c
 +++ b/games/totk/runtime/loader.c
-@@ -294,10 +294,11 @@ static void relocate(Module *m) {
+@@ -401,20 +401,22 @@ static void relocate(Module *m) {
    if(r->kind==1027) { need(r->addend>=0&&(uint64_t)r->addend<m->key_off,"relative addend");v=(uintptr_t)m->base+r->addend;m->relative++; }
    else {
     need(r->kind==257||r->kind==1025||r->kind==1026,"relocation kind");
@@ -24,8 +24,18 @@ index eac2338fdada69e57b9ca6cf1bf89472843e5c52..f1ced02675b636769528517c05f727d1
 +   const Symbol *s=&m->symbols[r->symbol];void *p=r->kind==1026?runtime_observer(s->name):NULL;const char *how=p?"observer":NULL;
 +   if(!p){p=runtime_override(s->name);if(p)how="host";}
     if(p)p=runtime_hle_wrap_named(p,s->name);   /* host replacements run on the thread's host stack */
--   if(!p)p=s->defined?(s->value<m->key_off?m->base+s->value:NULL):runtime_symbol(s->name);
-+   if(!p){p=s->defined?(s->value<m->key_off?m->base+s->value:NULL):runtime_symbol(s->name);if(p)how=s->defined?"own":"game";}
+    if(!p) {   /* symbol_bind.h: default visibility binds the first definition in load order, as rtld does */
+     uint64_t value;unsigned visibility=symbol_visibility(dynsym,r->symbol,&value);
+     need(value==s->value,"module dynamic symbol table differs from the game tables");
+     void *own=s->defined&&s->value<m->key_off?m->base+s->value:NULL;
+     p=symbol_bind(s->defined,s->binding,visibility,own,runtime_symbol,s->name);
++    if(p)how=p==own?"own":"game";
+     if(p&&s->defined&&p!=own){if(!m->interposed)m->first_interposed=s->name;m->interposed++;}
+    }
+ #ifdef GAME_LOADS_NRO
+    /* a JUMP_SLOT whose symbol only an NRO module defines (porter::global, ro_host.c): bound at its first call */
+    if(!p&&s->binding!=2&&r->kind==1026&&!s->defined)p=runtime_lazy_defer((uintptr_t)m->base+r->where,s->name);
+ #endif
 +   if(m->ctor_flag==0&&!s->defined&&getenv("TOTK_DEBUG_LOG"))fprintf(stderr,"[totk] %s: import %s -> %s%s\n",m->name,s->name,how?how:"0",r->kind==1026?" (plt)":"");   /* a mod module's imports, for the log */
     if(!p&&s->binding!=2){
      /* A mod module (ctor_flag 0, scripts/mod_module.py) imports game symbols the game never exports (its dynsym has 29): Horizon's

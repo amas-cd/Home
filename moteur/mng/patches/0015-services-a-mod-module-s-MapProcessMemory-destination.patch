@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Mon, 9 Nov 2026 09:41:43 +0000
-Subject: [PATCH 15/44] services: a mod module's MapProcessMemory destinations
+Subject: [PATCH 15/49] services: a mod module's MapProcessMemory destinations
  on 16 KiB boundaries (QueryMemory answers its unaligned free pages as
  inaccessible); misaligned aliases refused
 
@@ -15,22 +15,22 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeenf2po
  2 files changed, 12 insertions(+), 4 deletions(-)
 
 diff --git a/games/totk/runtime/loader.c b/games/totk/runtime/loader.c
-index b713e20690fbc93f661c18d6396859437c1d1ee3..8d88f23cdab323285348480660e476f080c31216 100644
+index 437334f1d8154cb754453007e35db54018b65711..4ee0b87336b328ea55ec9fd5f1d38dfdc478c1e0 100644
 --- a/games/totk/runtime/loader.c
 +++ b/games/totk/runtime/loader.c
-@@ -611,6 +611,7 @@ static void probe(void) {
+@@ -732,6 +732,7 @@ static void probe(void) {
   for(unsigned i=0;i<NM;i++){Module *m=&modules[i];printf("%s{\"name\":\"%s\",\"relative\":%u,\"symbolic\":%u,\"cross\":%u,\"weak_zero\":%u}",i?",":"",m->name,m->relative,m->symbolic,m->cross,m->weak);}
   puts("],\"scope\":\"cross-module calls; constructors and game entry not run\"}");
  }
 +int runtime_module_is_mod(const char *name){for(unsigned i=0;i<NM;i++)if(!strcmp(modules[i].name,name))return modules[i].ctor_flag==0;return 0;}   /* scripts/mod_module.py's module (no nnsdk state word) */
  int runtime_module_offset(uint64_t pc,const char **name,uint64_t *off) {
   for(unsigned i=0;i<NM;i++)if(pc>=(uintptr_t)modules[i].base&&pc<(uintptr_t)modules[i].base+modules[i].size){*name=modules[i].name;*off=pc-(uintptr_t)modules[i].base;return 1;}
-  return 0;
+ #ifdef GAME_LOADS_NRO
 diff --git a/games/totk/runtime/services.c b/games/totk/runtime/services.c
-index bece142e5b3412f203fe841618652886959888b1..1000f2ca77b7f95ec8c52f868e01f70028098c3e 100644
+index 4110b71b9d83c35f9e6a07525aa93a0e1c42395b..1d173d2ad65d5575108159fcf67df6d7c7f0ea41 100644
 --- a/games/totk/runtime/services.c
 +++ b/games/totk/runtime/services.c
-@@ -529,6 +529,12 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
+@@ -536,6 +536,12 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
     if(state==0){uint64_t oldEnd=base+size;if(end<=addr&&end>base)base=end;if(m->dst>addr&&m->dst<oldEnd)oldEnd=m->dst;size=oldEnd-base;}
     else if(state==5){uint64_t oldEnd=base+size;if(send<=addr&&send>base)base=send;if(m->src>addr&&m->src<oldEnd)oldEnd=m->src;size=oldEnd-base;}
    }pthread_mutex_unlock(&memory_lock);
@@ -43,7 +43,7 @@ index bece142e5b3412f203fe841618652886959888b1..1000f2ca77b7f95ec8c52f868e01f700
    struct {uint64_t base,size;uint32_t state,attr,perm,ipc,device,pad;} info={base,size,state,attr,perm,0,0,0};
    if(r[0])memcpy((void *)(uintptr_t)r[0],&info,sizeof(info));r[0]=0;r[1]=0;return 0;
   }
-@@ -570,10 +576,11 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
+@@ -577,10 +583,11 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
    uint64_t dst=r[0],handle=r[1],src=r[2],size=r[3];
    if(handle!=0xffff8001){r[0]=0xe401;return r[0];}   /* InvalidHandle */
    if((dst|src|size)&4095||!size){r[0]=0xcc01;return r[0];}

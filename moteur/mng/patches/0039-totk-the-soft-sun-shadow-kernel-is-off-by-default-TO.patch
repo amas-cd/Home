@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Wed, 11 Nov 2026 11:47:10 +0000
-Subject: [PATCH 39/44] totk: the soft sun-shadow kernel is off by default
+Subject: [PATCH 39/49] totk: the soft sun-shadow kernel is off by default
  (TOTK_SHADOW_SOFT=<texels> turns it on)
 
 It did not remove the steps of the low-resolution shadow mask, and its wider taps reach past the surface they shade:
@@ -14,10 +14,10 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeEnf2po
  1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/games/totk/third_party/d2r_gfx/gfx/nvn/totk_ssao.h b/games/totk/third_party/d2r_gfx/gfx/nvn/totk_ssao.h
-index 7025e96173b6f31f9539ebaec6d8b427669796df..0a25660af6ade9cc59d2073251f2a2013a29bacd 100644
+index 4e7b7d675fa0ffad1d43f6d1d899f87447ba1091..b233cfeaee84776bd53b27a73ea0934e7011dbe2 100644
 --- a/games/totk/third_party/d2r_gfx/gfx/nvn/totk_ssao.h
 +++ b/games/totk/third_party/d2r_gfx/gfx/nvn/totk_ssao.h
-@@ -287,11 +287,12 @@ static int ssao_entry(const char *key) {
+@@ -354,11 +354,12 @@ static int ssao_entry(const char *key) {
     bilinear sample_compare taps of fp_t_tcb_14 (a 2x2 kernel); each tap becomes four taps half a texel-radius around it, so
     the kernel is a 4x4 grid of bilinear compares: a smoother and slightly wider penumbra. The mask this pass writes is
     upsampled to the screen, so a smoother term also softens its steps there. TOTK_SHADOW_SOFT=<texels> sets the radius

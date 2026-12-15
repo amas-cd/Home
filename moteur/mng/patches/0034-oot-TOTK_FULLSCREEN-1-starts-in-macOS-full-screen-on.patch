@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Tue, 10 Nov 2026 21:03:39 +0000
-Subject: [PATCH 34/44] oot: TOTK_FULLSCREEN=1 starts in macOS full screen on
+Subject: [PATCH 34/49] oot: TOTK_FULLSCREEN=1 starts in macOS full screen on
  the launcher's display (TOTK_SCREEN_ID)
 
 As Tears of the Kingdom's front end: a launcher (Home) passes the screen it
@@ -15,10 +15,10 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeenf2po
  2 files changed, 10 insertions(+)
 
 diff --git a/games/oot/runtime/frontend.m b/games/oot/runtime/frontend.m
-index dbf063e3f0f944bce97b8e2c957058b7e97d7e01..43a301a2a340e19d5645089df5da8df6cd41a4fd 100644
+index 059a23b0c9dc69f70571f7f331bbf67b08752c9f..5db3c971903fe06d0f8511f3f8df813584d07ccb 100644
 --- a/games/oot/runtime/frontend.m
 +++ b/games/oot/runtime/frontend.m
-@@ -798,6 +798,15 @@ corners by the present encoder (gfx/nvn/fps_overlay.c). The box sits under the o
+@@ -820,6 +820,15 @@ corners by the present encoder (gfx/nvn/fps_overlay.c). The box sits under the o
    if(window.level==NSFloatingWindowLevel){NSRect f=window.frame;[window setFrameOrigin:NSMakePoint(NSMaxX(vis)-f.size.width,NSMaxY(vis)-f.size.height)];}   /* TOTK_WINDOW_FLOAT: top-right corner */
    front_sync_drawable();
    if(assume_focus()){[window orderFrontRegardless];}else{[window makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];}   /* in front of other apps' windows, keyboard left alone */
@@ -31,14 +31,14 @@ index dbf063e3f0f944bce97b8e2c957058b7e97d7e01..43a301a2a340e19d5645089df5da8df6
 +    NSRect v=sc.visibleFrame,f=window.frame;[window setFrameOrigin:NSMakePoint(NSMidX(v)-f.size.width/2,NSMidY(v)-f.size.height/2)];
 +    fprintf(stderr,"[oot] fullscreen at start on '%s' (TOTK_FULLSCREEN)\n",sc.localizedName.UTF8String);
 +    dispatch_async(dispatch_get_main_queue(),^{if(!(window.styleMask&NSWindowStyleMaskFullScreen))[window toggleFullScreen:nil];});}}
+   front_start_fullscreen();   /* --fullscreen / MNG_FULLSCREEN / fullscreen.txt (#2357) */
    totk_board_start();   /* the leaderboard's rounds (board_upload.h): nothing is sent unless the player turned 我要上榜 on */
    mng_active_start(@"oot", mng_active_version());
- #if defined(TOTK_SCREENSHOT_WINDOW)
 diff --git a/games/oot/runtime/settings_game.h b/games/oot/runtime/settings_game.h
-index 43da43393cbb673a5f17ad19d926b764ca359103..99bb42dd24b39fd6183a6f6c5fafe4694bf10bc9 100644
+index 7e434c1afd0f64879cb1cea7925f4b46205b067d..7dd43bd90bc0b8fa23d3e28da8fe4a5c46f8a533 100644
 --- a/games/oot/runtime/settings_game.h
 +++ b/games/oot/runtime/settings_game.h
-@@ -32,6 +32,7 @@ int nvn_fps_lock(void);
+@@ -35,6 +35,7 @@ int nvn_fps_lock(void);
     (the aspect ratio picked) and shrunk to fit the screen's visible area. Full screen stays as it is. */
  static void settings_window_size(unsigned w,unsigned h,double ratio) {
   if(!window||(window.styleMask&NSWindowStyleMaskFullScreen))return;

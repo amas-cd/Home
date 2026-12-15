@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Mon, 9 Nov 2026 10:27:29 +0000
-Subject: [PATCH 20/44] totk online: a real profile picture for the server's
+Subject: [PATCH 20/49] totk online: a real profile picture for the server's
  init packet
 
 TOTK Online's server drops a client whose profile picture has no readable

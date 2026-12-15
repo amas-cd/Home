@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Mon, 9 Nov 2026 10:21:48 +0000
-Subject: [PATCH 19/44] totk online: Horizon's O_NONBLOCK (0x800) and Linux
+Subject: [PATCH 19/49] totk online: Horizon's O_NONBLOCK (0x800) and Linux
  errno numbers
 
 The mod's non-blocking switch was passed through as macOS's O_EXCL, so its

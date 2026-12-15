@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <anas@local>
 Date: Sun, 8 Nov 2026 21:44:53 +0000
-Subject: [PATCH 02/44] d2r: function starts from .eh_frame and dynamic symbols
+Subject: [PATCH 02/49] d2r: function starts from .eh_frame and dynamic symbols
  when a module has no .eh_frame_hdr (mod modules)
 
 ---
@@ -9,7 +9,7 @@ Subject: [PATCH 02/44] d2r: function starts from .eh_frame and dynamic symbols
  1 file changed, 63 insertions(+), 12 deletions(-)
 
 diff --git a/games/totk/third_party/d2r/patch_nso.py b/games/totk/third_party/d2r/patch_nso.py
-index 097f135f54f45ce1a160d904923f2564482f93c9..94817f5e01e8fbf57de614572a6136b578687d35 100644
+index 7a0e2393f3dc988b36b7f598985b7c04625d45c2..f7587ae8e0a0c3cf58360435d077363e88355c90 100644
 --- a/games/totk/third_party/d2r/patch_nso.py
 +++ b/games/totk/third_party/d2r/patch_nso.py
 @@ -610,20 +610,71 @@ def rd(o, enc):

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Sun, 8 Nov 2026 22:59:09 +0000
-Subject: [PATCH 08/44] =?UTF-8?q?runtime:=20what=20a=20mod=20module=20impo?=
+Subject: [PATCH 08/49] =?UTF-8?q?runtime:=20what=20a=20mod=20module=20impo?=
  =?UTF-8?q?rts=20beyond=20sockets=20=E2=80=94=20MountSdCard,=20touch=20scr?=
  =?UTF-8?q?een=20and=20single=20mouse=20state,=20LoadProfileImage?=
 MIME-Version: 1.0
@@ -18,10 +18,10 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeEnf2po
  2 files changed, 13 insertions(+), 2 deletions(-)
 
 diff --git a/games/totk/runtime/fs_host.c b/games/totk/runtime/fs_host.c
-index 88f9e7ebf6582d7ae3d08cdb0bede3a85b300490..8d6c5a991e97c3521ec4d90ac2b0cfe220ea2bea 100644
+index 22093698ed1708c720c31fa9c016667173d99749..3d4e0d6ef8de7e2c19d6c0b459ec3fc487696764 100644
 --- a/games/totk/runtime/fs_host.c
 +++ b/games/totk/runtime/fs_host.c
-@@ -34,7 +34,7 @@
+@@ -37,7 +37,7 @@
  #else
  #define TOTK_APPLICATION_ID 0x0100f2c0115b6000ULL
  #endif
@@ -30,7 +30,7 @@ index 88f9e7ebf6582d7ae3d08cdb0bede3a85b300490..8d6c5a991e97c3521ec4d90ac2b0cfe2
  enum { OPEN_READ = 1, OPEN_WRITE = 2, OPEN_APPEND = 4 };
  #define FILE_BASE 0x200000000ULL
  #define DIR_BASE 0x300000000ULL
-@@ -193,6 +193,8 @@ static void set_fs_context(const FsContext *context) { thread_context = context;
+@@ -241,6 +241,8 @@ static void set_fs_context(const FsContext *context) { thread_context = context;
  static unsigned char own_save_exists(const uint64_t *uid) { return save_exists(TOTK_APPLICATION_ID, uid); }
  static unsigned ensure_save(const uint64_t *uid) { return own_save_exists(uid) ? 0 : R_TARGET_NOT_FOUND; }
  static unsigned mount_temp(const char *name) { ready(); char p[1100]; snprintf(p, sizeof p, "%s/temp", profile); return mount_add(name, M_TEMP, p); }
@@ -39,7 +39,7 @@ index 88f9e7ebf6582d7ae3d08cdb0bede3a85b300490..8d6c5a991e97c3521ec4d90ac2b0cfe2
  static void cache_dir(int index, char *out, size_t cap) { snprintf(out, cap, "%s/cache/%d", profile, index); }
  static unsigned create_cache(int index, int64_t size, int64_t journal) {
      ready(); if (index < 0 || size < 0 || journal < 0) return R_INVALID_ARGUMENT;
-@@ -415,7 +417,7 @@ void *runtime_fs_host_override(const char *name) {
+@@ -479,7 +481,7 @@ void *runtime_fs_host_override(const char *name) {
          {"_ZN2nn2fs12SetAllocatorEPFPvmEPFvS1_mE", fs_allocator},
          {"_ZN2nn2fs25GetCurrentThreadFsContextEv", get_fs_context}, {"_ZN2nn2fs25SetCurrentThreadFsContextEPKNS0_9FsContextE", set_fs_context},
          {"_ZN2nn2fs18IsSaveDataExistingERKNS_7account3UidE", own_save_exists}, {"_ZN2nn2fs14EnsureSaveDataERKNS_7account3UidE", ensure_save},

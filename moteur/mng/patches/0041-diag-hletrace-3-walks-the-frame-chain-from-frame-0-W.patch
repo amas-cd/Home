@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Wed, 11 Nov 2026 12:28:55 +0000
-Subject: [PATCH 41/44] diag: hletrace 3 walks the frame chain from frame 0
+Subject: [PATCH 41/49] diag: hletrace 3 walks the frame chain from frame 0
  (-Wframe-address)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -11,10 +11,10 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeEnf2po
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/shared/runtime/hle_stack.c b/shared/runtime/hle_stack.c
-index 6846a51218f0213f33f5186336f7d5b7f9284387..544dced0cfa2a58c732ed9603aa9d12d23b7f3d7 100644
+index e7c0695791873eebbc0a8fa1cdfabb2200578af6..29676fde077d117c22d4d53bbbf61de9a45610e7 100644
 --- a/shared/runtime/hle_stack.c
 +++ b/shared/runtime/hle_stack.c
-@@ -71,8 +71,8 @@ void runtime_hle_describe(unsigned i, char *out, size_t cap) { name_of(i, out, c
+@@ -182,8 +182,8 @@ void runtime_hle_describe(unsigned i, char *out, size_t cap) { name_of(i, out, c
  static _Atomic uint64_t from_mod[HLE_THUNKS];
  int runtime_module_offset(uint64_t pc, const char **name, uint64_t *off);
  __attribute__((noinline)) static uint64_t guest_return_address(void) {

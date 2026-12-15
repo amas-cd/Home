@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Mon, 9 Nov 2026 11:29:34 +0000
-Subject: [PATCH 25/44] totk: a mod's code aliases stay out of the guest stack
+Subject: [PATCH 25/49] totk: a mod's code aliases stay out of the guest stack
  region
 
 QueryMemory reported the whole low space below the heap as one free block,
@@ -18,10 +18,10 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeenf2po
  1 file changed, 19 insertions(+), 3 deletions(-)
 
 diff --git a/games/totk/runtime/services.c b/games/totk/runtime/services.c
-index 3c5f7fb1e838f64a1426796522902252d6ebd3ce..df01c70cd03dd94b58d107a9faebc447eacac597 100644
+index f6970ff8ff141a9900d4f851d0f3451080e49ac3..2c5a2fd7ac84a28cd7155b459038843664a83b3e 100644
 --- a/games/totk/runtime/services.c
 +++ b/games/totk/runtime/services.c
-@@ -456,7 +456,7 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
+@@ -460,7 +460,7 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
  #define runtime_svc runtime_svc_inner
  #endif
  #include <libkern/OSCacheControl.h>
@@ -30,9 +30,9 @@ index 3c5f7fb1e838f64a1426796522902252d6ebd3ce..df01c70cd03dd94b58d107a9faebc447
  uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset) {
   runtime_core_checkpoint();
   // Successful SVCs occur several times per frame. Keep the detailed trace available
-@@ -518,6 +518,19 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
-   else if(!addr){base=0;size=ASLR_START;state=0;perm=0;}
-   else if(runtime_module_query(addr,&base,&size,&state,&perm,&attr)){}
+@@ -525,6 +525,19 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
+   else if(runtime_ro_query(addr,&base,&size,&state,&perm,&attr)){}   /* an NRO loaded through nn::ro (ro_host.c) */
+ #endif
    else {state=3;perm=5;}
 +  /* The guest stack region (thread stacks are carved from it as threads start) and the read-write aliases MapProcessMemory
 +     made are not free, and no free block runs over them: TOTK Online's mod took a free block below the heap for its 45 MiB
@@ -50,7 +50,7 @@ index 3c5f7fb1e838f64a1426796522902252d6ebd3ce..df01c70cd03dd94b58d107a9faebc447
    pthread_mutex_lock(&memory_lock);
    if(addr>=ALIAS_START&&addr<ALIAS_START+ALIAS_SIZE){
     unsigned p=(unsigned)((addr-ALIAS_START)/4096),low=p,high=p+1;unsigned allocated=alias_pages[p];
-@@ -584,11 +597,14 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
+@@ -591,11 +604,14 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
       a mod module's random destinations on 16 KiB boundaries; any other offset is refused here rather than mapped wrong. */
    if((dst-src)&0x3fff){fprintf(stderr,"[totk] MapProcessMemory %#llx -> %#llx: not at the same offset in a 16 KiB page, refused\n",(unsigned long long)src,(unsigned long long)dst);r[0]=0xd401;return r[0];}
    uint64_t d=dst&0x3fff;mach_vm_address_t target=dst-d;uint64_t len=(size+d+0x3fff)&~0x3fffULL;vm_prot_t cur=0,max=0;
@@ -66,7 +66,7 @@ index 3c5f7fb1e838f64a1426796522902252d6ebd3ce..df01c70cd03dd94b58d107a9faebc447
    r[0]=kr==KERN_SUCCESS?0:0xd401;return r[0]; }
   case 0x75: {
    uint64_t dst=r[0],handle=r[1],size=r[3];
-@@ -597,7 +613,7 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
+@@ -604,7 +620,7 @@ uint64_t runtime_svc(unsigned num,uint64_t *r,const char *module,uint64_t offset
    /* back to a reservation, as the region was before the alias (PROT_NONE keeps the address space shape the guest expects);
       the whole 16 KiB pages the alias took (see 0x74) */
    /* code written through the alias (a mod's hooks after its init) runs from the source: its instruction cache is cleared here */

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Mon, 9 Nov 2026 11:38:49 +0000
-Subject: [PATCH 27/44] totk 1.2.1: shadow resolution (the 1.4.3 patch ported)
+Subject: [PATCH 27/49] totk 1.2.1: shadow resolution (the 1.4.3 patch ported)
 
 Found with TOTK_SIZE_CHAIN=800x800: 1.2.1's shadow setup multiplies the
 cascade scale by the base size at main+0xa46dd8 / +0xa46df8, the same two
@@ -17,10 +17,10 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeenf2po
  2 files changed, 79 insertions(+), 1 deletion(-)
 
 diff --git a/games/totk/runtime/game_patches.c b/games/totk/runtime/game_patches.c
-index 64cccad184a08770db31660f31aa25ad884d6e1f..d9ce74bbc5b5a2a984b1226c362db29f3dd5ba55 100644
+index 8bfcac7fe7f55595f944dfd3e45e6ad415264c90..1a7ef260f570f3fe0965900f5f3771d712dbcad6 100644
 --- a/games/totk/runtime/game_patches.c
 +++ b/games/totk/runtime/game_patches.c
-@@ -645,6 +645,61 @@ static void patch_cursor_speed(Module *m) {
+@@ -669,6 +669,61 @@ static void patch_cursor_speed(Module *m) {
  }
  #endif
  
@@ -82,19 +82,19 @@ index 64cccad184a08770db31660f31aa25ad884d6e1f..d9ce74bbc5b5a2a984b1226c362db29f
  #if defined(TOTK_GAME_V121)
  /* Benchmark camera for 1.2.1 (survey sessions only; see game_patches_v143.c for the block on the data page at +0x100).
     1.2.1's look-at camera update stores eye, target and up into the camera in x20 at main+0xcb4390..0xcb4464 and then
-@@ -794,6 +849,7 @@ void runtime_game_patches(Module *m) {
+@@ -818,6 +873,7 @@ void runtime_game_patches(Module *m) {
        aspect_install(m, "1.2.1", sites, 4, 2, (m->text_end + 15) & ~15ULL, 0,   /* no free padding for Vert+ stubs */
                       (m->file_size + 0x3fff) & ~0x3fffULL); }
      patch_bench_cam(m);
 +    patch_shadow_res_121(m);
- #else
-     if (aspect_requested()) runtime_fail("TOTK_ASPECT: only 1.2.1 and 1.4.3 so far");
- #endif
+ #elif TARGET_OS_OSX
+     /* Mac only: the iOS export (TOTK_EXPORT_IOS) runs these patches too, and 1.0.0 on iOS has no aspect stubs. */
+     if (!getenv("TOTK_EXPORT_IOS")) {   /* 1.0.0: camera setup/update load DefaultAspect, viewport setup/update divide width by height. */
 diff --git a/games/totk/runtime/settings_game.h b/games/totk/runtime/settings_game.h
-index 8e4bd4dd3cbd34b05b34d8abe54e77e7f54502e9..40e86b47a7dacafe2f006edd4dca7b213f6a5661 100644
+index 7482f7855e82dacd5c3146dc2923032acc4d38b3..c3bc66ef7b4c3690f1e7fe8d6176c1f17e52e51c 100644
 --- a/games/totk/runtime/settings_game.h
 +++ b/games/totk/runtime/settings_game.h
-@@ -143,6 +143,9 @@ int dm_gfx_smaa_quality(void); void dm_gfx_smaa_quality_set(int q);
+@@ -196,6 +196,9 @@ int dm_gfx_smaa_quality(void); void dm_gfx_smaa_quality_set(int q);
  int dm_gfx_aa_method(void); void dm_gfx_aa_method_set(int method);
  int dm_gfx_fxaa_quality(void); void dm_gfx_fxaa_quality_set(int q);
  #endif
@@ -104,7 +104,7 @@ index 8e4bd4dd3cbd34b05b34d8abe54e77e7f54502e9..40e86b47a7dacafe2f006edd4dca7b21
  int nvn_fps_lock(void);
  
  /* Picking a resolution sizes the window to it at once (user 2026-10-25): 720p 1280x720, 1080p and 720p + MetalFX 1920x1080, MetalFX 2560x1440, native its own size (2K), 2K + MetalFX and native 4K 3840x2160, in the window's points as the first window (frontend.m runtime_front_run), the picture's shape kept
-@@ -235,6 +238,10 @@ static void settings_effects_restore(void) {
+@@ -350,6 +353,10 @@ static void settings_effects_restore(void) {
  }
  #elif defined(GAME_BOTW190)
  static void settings_effects_restore(void);   /* botw_effects.h */
@@ -115,7 +115,7 @@ index 8e4bd4dd3cbd34b05b34d8abe54e77e7f54502e9..40e86b47a7dacafe2f006edd4dca7b21
  #else
  static void settings_effects_restore(void) {}
  #endif
-@@ -629,6 +636,9 @@ static void settings_effects_reset(void) {
+@@ -769,6 +776,9 @@ static void settings_effects_reset(void) {
   for(const char *const *f=(const char *const[]){"graphics-fov.txt","graphics-lod.txt","graphics-far.txt","graphics-fxaa.txt","graphics-smaa-quality.txt","graphics-aa-method.txt","graphics-fxaa-quality.txt","graphics-sharpen.txt","graphics-effects.txt","graphics-shadow.txt","graphics-dof.txt",NULL};*f;f++)
    runtime_setting_remove(*f);
  #endif
@@ -125,8 +125,8 @@ index 8e4bd4dd3cbd34b05b34d8abe54e77e7f54502e9..40e86b47a7dacafe2f006edd4dca7b21
  #ifdef GAME_BOTW190
   if(runtime_shadow_res_available()&&!runtime_shadow_res_locked()){runtime_shadow_res_save(0);runtime_setting_remove("shadows.txt");}
   if(runtime_fov_available()&&!runtime_fov_scale_locked()){runtime_fov_scale_set(1);runtime_setting_remove("graphics-fov.txt");}
-@@ -643,7 +653,19 @@ static void settings_effects_reset(void) {
- #ifndef TOTK_GAME_V143
+@@ -783,7 +793,19 @@ static void settings_effects_reset(void) {
+ #ifndef SETTINGS_EFFECTS_PATCHED
  static TOTKSettingRow *settings_botw_shadow_row(void) {
   NSString *t=settings_text("阴影分辨率","Shadow resolution");
 -#ifndef GAME_BOTW190

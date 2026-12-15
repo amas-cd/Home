@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <assosbs9@gmail.com>
 Date: Tue, 10 Nov 2026 11:30:27 +0000
-Subject: [PATCH 32/44] totk: with TOTK_FULLSCREEN=1 the resolution setting
+Subject: [PATCH 32/49] totk: with TOTK_FULLSCREEN=1 the resolution setting
  does not resize the window
 
 The resolution restored at start sized the window while the full-screen
@@ -14,10 +14,10 @@ Claude-Session: https://claude.ai/code/session_01TFGN95PNfagSjomeenf2po
  1 file changed, 3 insertions(+)
 
 diff --git a/games/totk/runtime/settings_game.h b/games/totk/runtime/settings_game.h
-index 40e86b47a7dacafe2f006edd4dca7b213f6a5661..2a7c20a0f0db84a9128ac2fb557669fdee2a3ca9 100644
+index c3bc66ef7b4c3690f1e7fe8d6176c1f17e52e51c..a3b0d630b20fd04daa28962959b7b56cd18f4caa 100644
 --- a/games/totk/runtime/settings_game.h
 +++ b/games/totk/runtime/settings_game.h
-@@ -152,6 +152,9 @@ int nvn_fps_lock(void);
+@@ -205,6 +205,9 @@ int nvn_fps_lock(void);
     (the aspect ratio picked) and shrunk to fit the screen's visible area. Full screen stays as it is. */
  static void settings_window_size(unsigned w,unsigned h,double ratio) {
   if(!window||(window.styleMask&NSWindowStyleMaskFullScreen))return;

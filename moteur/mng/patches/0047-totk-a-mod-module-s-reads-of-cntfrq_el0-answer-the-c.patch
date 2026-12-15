@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Anas <273038692+amas-cd@users.noreply.github.com>
 Date: Sat, 28 Nov 2026 01:30:34 +0100
-Subject: [PATCH] totk: a mod module's reads of cntfrq_el0 answer the console's
- 19.2 MHz
+Subject: [PATCH 47/49] totk: a mod module's reads of cntfrq_el0 answer the
+ console's 19.2 MHz
 
 TOTK Online reads the counter frequency itself (25 sites) to turn ticks into time. The rewrite sends cntpct/cntvct to
 the gate, which counts at the Switch's 19.2 MHz, but left cntfrq_el0 to the Mac's own register: 1,000,000,000 on this
@@ -18,10 +18,10 @@ Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
  1 file changed, 21 insertions(+)
 
 diff --git a/games/totk/runtime/loader.c b/games/totk/runtime/loader.c
-index a4adea9a5943d902f4672934757cdf48aabe12dc..7581fd42bb34f24cebe45414c2e7b2da7cb8b23c 100644
+index c69ea8cd875bbeb773ffb5790bcaf5d065c53250..15f7d88d3a994941bce937c772769a96ea0776ce 100644
 --- a/games/totk/runtime/loader.c
 +++ b/games/totk/runtime/loader.c
-@@ -528,6 +528,26 @@ static int stale_target_reference(int num,siginfo_t *info,ucontext_t *u){
+@@ -646,6 +646,26 @@ static int stale_target_reference(int num,siginfo_t *info,ucontext_t *u){
  }
  #endif
  #if !TARGET_OS_IPHONE
@@ -48,8 +48,8 @@ index a4adea9a5943d902f4672934757cdf48aabe12dc..7581fd42bb34f24cebe45414c2e7b2da
  /* Diagnostic for a mod module (2026-11-28, TOTK Online: a hit received from another player did nothing on the Mac and the
     mod's release build drops its own log lines). TOTK_MOD_DIAG, else the file
     ~/Library/Application Support/MacNativeGames/TOTK/mod-diag.txt, lists sites separated by commas, spaces or new lines; the
-@@ -893,6 +913,7 @@ int main(int argc,char **argv) {
-  for(unsigned i=0;i<NM;i++)map_module(&modules[i],argv[1]);
+@@ -1037,6 +1057,7 @@ int main(int argc,char **argv) {
+ #endif
   for(unsigned i=0;i<NM;i++)relocate(&modules[i]);
  #if !TARGET_OS_IPHONE
 + for(unsigned i=0;i<NM;i++)mod_counter_frequency(&modules[i]);
