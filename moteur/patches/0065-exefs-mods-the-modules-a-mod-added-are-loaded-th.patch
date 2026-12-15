@@ -16,10 +16,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 5 insertions(+)
 
 diff --git a/dm/host/main.c b/dm/host/main.c
-index 6617759..0bf95bb 100644
+index 0caf8e1..ed80910 100644
 --- a/dm/host/main.c
 +++ b/dm/host/main.c
-@@ -5,6 +5,7 @@
+@@ -7,6 +7,7 @@
  #include <CoreFoundation/CoreFoundation.h>
  #include <stdatomic.h>
  #include <sys/resource.h>
@@ -27,7 +27,7 @@ index 6617759..0bf95bb 100644
  #include <sys/sysctl.h>
  #include <sys/time.h>
  #include <unistd.h>
-@@ -85,6 +86,10 @@ static int profile_modules(const char *dir, const char **names) {
+@@ -115,6 +116,10 @@ static int profile_modules(const char *dir, const char **names) {
              const char *s = strstr(rows[r].mods, all[k]); size_t l = strlen(all[k]);
              while (s && !((s == rows[r].mods || s[-1] == ' ') && (!s[l] || s[l] == ' '))) s = strstr(s + 1, all[k]);
              if (s) names[n++] = all[k];

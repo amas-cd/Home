@@ -17,11 +17,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 6 insertions(+)
 
 diff --git a/dm/host/hle_swkbd.c b/dm/host/hle_swkbd.c
-index ddda0c0..15aa215 100644
+index e65b731..b06c5e4 100644
 --- a/dm/host/hle_swkbd.c
 +++ b/dm/host/hle_swkbd.c
-@@ -74,6 +74,11 @@ Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
-     if (ilen > 0 && work) swkbd_u16_to_u8((const uint16_t *)(work + ioff), (size_t)ilen, init, sizeof init);
+@@ -97,6 +97,11 @@ Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
+     }
  
      const char *script = getenv("DM_KBD");
 +    // NX2Apple: DM_KBD_FIRST answers the session's first keyboard without a box: `initial` with the text the game put in it, any other value with that text. Tears of the Kingdom Online
@@ -33,14 +33,14 @@ index ddda0c0..15aa215 100644
      // (monsters should not attack while the player typed), which left the threads that wait on the clock spinning: Octopath Traveler 0's sound stuttered and the input box lagged on an iPhone
      // (5,035 wakeups a second while the box was up, about 1,800 otherwise; 7,936 on the Mac with the box held 8 s). The iOS input box froze it a second time around its own wait (front_ios.m),
 diff --git a/docs/env_switches.tsv b/docs/env_switches.tsv
-index ff5f51f..153ce64 100644
+index 3773a9d..d8e2a0f 100644
 --- a/docs/env_switches.tsv
 +++ b/docs/env_switches.tsv
-@@ -88,6 +88,7 @@ DM_JIT_LOG	diagnostic	`1` logs every `nn::jit` `GenerateCode` request
- DM_JIT_MISS_DUMP	diagnostic	Folder for the input of each `nn::jit` request a served image lacks
- DM_JIT_SERVE	path	Folder of a `nn::jit` image (`jit.img`, `jit.tsv`, `jit.out`): the Mac serves requests from it as the iOS app does, and the plugin does not run
- DM_KBD	switch	`=<text>`: the system keyboard returns that text as OK without showing an input box; unset with no window, it returns cancel
+@@ -132,6 +132,7 @@ DM_KBD	switch	`=<text>`: the system keyboard returns that text as OK without sho
+ DM_KBD_PLAYER	player	`own` makes the Mac keyboard player 1 on its own, with controllers from player 2 on (by default the first controller shares player 1 with the keyboard). `separate` gives all keyboards one separate player slot claimed on first mapped key press. `each` reads each physical keyboard through IOKit HID (`kbd_hid_mac.h`) so every keyboard joins as a player of its own on first mapped key press, playing as `separate` until macOS Input Monitoring is granted and the app restarts. Combine with `DM_PAD_PRESS_TO_JOIN=1` to pick player order across keyboards and controllers. Launcher setting (Keyboard mode)
+ DM_KEEP_ALIAS_CUTS	diagnostic	`=1` (Mac): keeps rewriter cuts marked `ALIAS_CUT` in place at load instead of restoring the original bytes on a 64 GB alias region (`loader.c` `undo_alias_cuts`); `scripts/build_ipa_from_nsp.py`'s `region_check` sets it so derived-profile checks measure the iPhone binary's reservations
+ DM_KEYMAP	player	Mac keyboard: `<name>=<key code>,…` puts a button (`A` … `Down`, `SL`, `SR`), stick direction (`LUp` … `RRight`) or `Shake` on another macOS virtual key code (`0`–`127`; Shift, Control and Option count, left `56` `59` `58` and right `60` `62` `61`, but not ⌘ `54` `55`, Caps Lock `57` or fn `63`) or `none`; one key holds one function (`input_map.h`); a Mac app also reads it as the saved choice `launcher.DM_KEYMAP` when the host accepts the whole value
 +DM_KBD_FIRST	player	`initial` answers the first system keyboard of a session with the text the game put in it, as OK and without an input box; any other value answers it with that text; later keyboards show the box (NX2Apple: Tears of the Kingdom Online's server address at start)
- DM_KBD_PLAYER	switch	`own` makes the Mac keyboard player 1 on its own, with controllers from player 2 on (by default the first controller shares player 1 with the keyboard)
  DM_KEYS	switch	Scripted input: `<seconds or f<frame>>:<key>[+key][~hold or ~f<frames>][*count/interval],…` presses buttons, sticks, touches and `Shake` at those times; `=@<file>` reads the steps from the file
  DM_LANG	player	Game language as a language code (default `en-US`; the iOS app sets the one the IPA was packed with)
+ DM_LAN_PEERS	player	Comma, semicolon or space separated IPv4 addresses of other players on this Wi-Fi or Ethernet. The launchers save this as `launcher.DM_LAN_PEERS`. Ignored unless `DM_NETWORK=lan`. Addresses outside the local subnet are ignored

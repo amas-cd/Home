@@ -13,22 +13,22 @@ Issue: Salon
  1 file changed, 36 insertions(+)
 
 diff --git a/dm/host/hle_audio.c b/dm/host/hle_audio.c
-index 40a3b76..84df103 100644
+index 8104b8d..ccfb468 100644
 --- a/dm/host/hle_audio.c
 +++ b/dm/host/hle_audio.c
-@@ -8,6 +8,11 @@
- #include <dispatch/dispatch.h>
- #include <stdatomic.h>
- #include <unistd.h>
+@@ -13,6 +13,11 @@
+ #if TARGET_OS_IPHONE
+ int dm_ios_output_channels(void);   // front_ios.m: the audio session's output channel count
+ #endif
 +#include <pthread.h>
 +#include <sys/stat.h>
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
  
- enum { FMT_PCM16 = 2, STATE_STARTED = 0, STATE_STOPPED = 1, RATE = 48000 };
+ enum { FMT_PCM16 = 2, STATE_STARTED = 0, STATE_STOPPED = 1, RATE = 48000, STAGED_FRAMES = RATE / 100 };
  enum { BK_NONE, BK_AU, BK_NULL };   // what is consuming an output's queue right now (aout.backend)
-@@ -150,6 +155,31 @@ static void pull_device(aout *a, uint8_t *dst, uint64_t bytes) {
+@@ -248,6 +253,31 @@ static void pull_device(aout *a, uint8_t *dst, uint64_t bytes) {
      }
  }
  
@@ -59,23 +59,23 @@ index 40a3b76..84df103 100644
 +}
  static _Atomic uint64_t g_render_calls;   // Cumulative sound card callbacks (lifecycle verification: must keep growing after resume)
  uint64_t dm_audio_render_calls(void) { return atomic_load_explicit(&g_render_calls, memory_order_relaxed); }
- static OSStatus au_render(void *ctx, AudioUnitRenderActionFlags *f, const AudioTimeStamp *ts, UInt32 bus, UInt32 frames, AudioBufferList *bl) {
-@@ -172,6 +202,11 @@ static OSStatus au_render(void *ctx, AudioUnitRenderActionFlags *f, const AudioT
-         memset(bl->mBuffers[0].mData, 0, bl->mBuffers[0].mDataByteSize);
+ static unsigned queued_pcm_blocks(const aout *a) {
+@@ -280,6 +310,11 @@ static OSStatus au_render(void *ctx, AudioUnitRenderActionFlags *f, const AudioT
      } else {
          pull_device(a, bl->mBuffers[0].mData, bl->mBuffers[0].mDataByteSize);
+         atomic_store_explicit(&a->device_pulling, 0, memory_order_release);
 +        uint32_t gb = atomic_load_explicit(&g_host_gain, memory_order_relaxed);
 +        if (gb != 0x3f800000u) {   // the launcher's volume (host gain), on the PCM16 going to the device
 +            float g; memcpy(&g, &gb, 4); int16_t *s = bl->mBuffers[0].mData; UInt32 n = bl->mBuffers[0].mDataByteSize / 2;
 +            for (UInt32 i = 0; i < n; i++) s[i] = (int16_t)(s[i] * g);
 +        }
-         if (a->mute) memset(bl->mBuffers[0].mData, 0, bl->mBuffers[0].mDataByteSize);
+         if (atomic_load_explicit(&g_muted, memory_order_relaxed) > 0) memset(bl->mBuffers[0].mData, 0, bl->mBuffers[0].mDataByteSize);
      }
      return noErr;
-@@ -216,6 +251,7 @@ static void au_dispose(AudioUnit au) {
-     AudioUnitUninitialize(au); AudioComponentInstanceDispose(au);
+@@ -478,6 +513,7 @@ static OSStatus au_set_layout6(AudioUnit au) {
+     return AudioUnitSetProperty(au, kAudioUnitProperty_AudioChannelLayout, kAudioUnitScope_Input, 0, &l, sizeof l);
  }
- static OSStatus au_create(aout *a) {
+ static OSStatus au_create(aout *a, int route) {   // route: dm_audio_output_channels, read by the caller
 +    host_gain_init();
      AudioComponentDescription d = {.componentType = kAudioUnitType_Output,
  #if TARGET_OS_IPHONE

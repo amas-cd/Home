@@ -14,10 +14,10 @@ Issue: LNPANDY/NX2Apple#214
  1 file changed, 7 insertions(+)
 
 diff --git a/scripts/build_ipa_from_nsp.py b/scripts/build_ipa_from_nsp.py
-index bf1a8f9..97e91ad 100644
+index 0f63983..ab35327 100644
 --- a/scripts/build_ipa_from_nsp.py
 +++ b/scripts/build_ipa_from_nsp.py
-@@ -3161,6 +3161,13 @@ def main(args=None):
+@@ -4936,6 +4936,13 @@ def _main(args, cleanup):
      patched = work / f'patched_{pkg_ver}'
      exe_dir, places = game / 'ExeFS', {}
      exefs_mods = [Path(p).expanduser() for p in (args.exefs_mod or []) + [p for p in os.environ.get('DM_EXEFS_MODS', '').split(os.pathsep) if p]]

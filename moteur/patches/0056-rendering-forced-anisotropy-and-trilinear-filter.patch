@@ -13,15 +13,15 @@ Issue: LNPANDY/NX2Apple#214
 ---
  dm/gfx/nvn/hle_nvn.c   | 3 ++-
  dm/gfx/nvn/nvn_fstep.h | 4 ++++
- dm/gfx/nvn/nvn_mtl.m   | 9 +++++++++
- docs/env_switches.tsv  | 3 +++
- 4 files changed, 18 insertions(+), 1 deletion(-)
+ dm/gfx/nvn/nvn_mtl.m   | 5 +++++
+ docs/env_switches.tsv  | 1 +
+ 4 files changed, 12 insertions(+), 1 deletion(-)
 
 diff --git a/dm/gfx/nvn/hle_nvn.c b/dm/gfx/nvn/hle_nvn.c
-index 0c3fa70..0c32d2b 100644
+index 9da8da1..a1291e9 100644
 --- a/dm/gfx/nvn/hle_nvn.c
 +++ b/dm/gfx/nvn/hle_nvn.c
-@@ -592,7 +592,8 @@ NVN(nvnTextureInitialize, NVNboolean, NVNtexture *t, const NVNtextureBuilder *b)
+@@ -834,7 +834,8 @@ NVN(nvnTextureInitialize, NVNboolean, NVNtexture *t, const NVNtextureBuilder *b)
          if (ti < 0) { const char *e = getenv("DM_NVN_TEXINFO"); ti = e && sscanf(e, "%ux%u", &tw, &th) == 2; }
          if (ti && o->d.width == tw && o->d.height == th) { static uint64_t n; if (n++ < 200) LOG("[nvn] TEXINFO init ser=%llu mem=%p pool=%p(mem %p size %#llx flags %#x) off=%#llx target=%d format=%#x flags=%#x samples=%d %ux%ux%u levels=%u stride=%u size=%#llx",
              (unsigned long long)o->serial, (void *)o->mem, (void *)o->pool, o->pool ? (void *)o->pool->mem : NULL, o->pool ? (unsigned long long)o->pool->size : 0ull, o->pool ? o->pool->flags : 0,
@@ -32,10 +32,10 @@ index 0c3fa70..0c32d2b 100644
      // See SetPackagedTextureData. Linear textures are not re-uploaded as packaged: they are created on the pool buffer (tex_linear), whatever the pool's CPU access, and read what was copied in
      if (s->pkg_data && o->mem) {
 diff --git a/dm/gfx/nvn/nvn_fstep.h b/dm/gfx/nvn/nvn_fstep.h
-index 0f8cf97..ca15acd 100644
+index cf64a85..bc6ad8d 100644
 --- a/dm/gfx/nvn/nvn_fstep.h
 +++ b/dm/gfx/nvn/nvn_fstep.h
-@@ -30,6 +30,10 @@
+@@ -62,6 +62,10 @@
  #define FSTEP_HOLD0 60.0      // vsyncs since the last step up before a trial: 1 s, doubled after each failed trial up to 8 s
  #define FSTEP_HOLD_MAX 480.0
  #define FSTEP_GRACE 30        // a probe's first frames, whose lateness neither fails it nor counts toward a step up (the controller lowered the clock within 10 frames of a step to 30)
@@ -47,49 +47,29 @@ index 0f8cf97..ca15acd 100644
  // The grace is renewed (nvn_fstep.ramp) while the probe's frames keep getting cheaper: a controller that raises the clock slowly is still raising it. macOS raises the GPU clock
  // of a game that misses its deadline at 85–100% GPU occupancy by about 100 MHz a second (Breath of the Wild on an M5 Pro: 338 → 432 MHz over a 33-frame probe, GPU 24.8 → 18.5 ms,
 diff --git a/dm/gfx/nvn/nvn_mtl.m b/dm/gfx/nvn/nvn_mtl.m
-index d0573c6..85370d5 100644
+index 9c615e9..9546414 100644
 --- a/dm/gfx/nvn/nvn_mtl.m
 +++ b/dm/gfx/nvn/nvn_mtl.m
-@@ -6621,6 +6621,15 @@ static MTLSamplerAddressMode wrapm(int w) {
-     d.lodMinClamp = p.lod_min < 0 ? 0 : p.lod_min; d.lodMaxClamp = p.lod_max;
-     d.lodBias = p.lod_bias < -16 ? -16 : p.lod_bias > 15.99f ? 15.99f : p.lod_bias;   // SetLodBias: Maxwell's sampler bias, Metal 26's range [-16, 15.99]
-     d.maxAnisotropy = p.aniso < 1 ? 1 : p.aniso > 16 ? 16 : (NSUInteger)p.aniso;
-+    // Player quality switches (off by default): DM_NVN_ANISO=<2..16> raises the anisotropy of the game's linear, mipmapped samplers to at least that much, and DM_NVN_TRILINEAR=1
-+    // blends between mip levels where the game picks the nearest (LINEAR_MIPMAP_NEAREST). Tears of the Kingdom asks for neither: the ground blurs a few metres ahead with a visible line
-+    // where the level changes. Compare and min / max samplers keep the game's settings
-+    { static int fa = -1, tl = -1;
-+      if (fa < 0) { const char *e = getenv("DM_NVN_ANISO"); int v = e ? atoi(e) : 0; fa = v < 2 ? 0 : v > 16 ? 16 : v; e = getenv("DM_NVN_TRILINEAR"); tl = e && atoi(e) > 0;
-+                    if (fa || tl) MLOG("sampler quality: anisotropy at least %d (DM_NVN_ANISO), trilinear %s (DM_NVN_TRILINEAR) on linear mipmapped samplers", fa ? fa : 1, tl ? "on" : "off"); }
-+      if (p.magf && (p.minf == 3 || p.minf == 5) && !p.cmp_mode && p.reduction != 1 && p.reduction != 2) {
-+          if (fa && d.maxAnisotropy < (NSUInteger)fa) d.maxAnisotropy = (NSUInteger)fa;
-+          if (tl && p.minf == 3) d.mipFilter = MTLSamplerMipFilterLinear; } }
+@@ -14496,6 +14496,11 @@ static inline void samp_lod_clamp(float raw_min, float raw_max, float *out_min,
+     float aniso = nvn_aniso_floor(p.minf, p.magf, p.cmp_mode, p.reduction, p.lod_min, p.lod_max, p.aniso, aniso_floor);
+     NSUInteger game_aniso = p.aniso < 1 ? 1 : p.aniso > 16 ? 16 : (NSUInteger)p.aniso;
+     d.maxAnisotropy = aniso < 1 ? 1 : aniso > 16 ? 16 : (NSUInteger)aniso;
++    // DM_NVN_TRILINEAR=1 (off by default): a linear sampler that picks the nearest mip level (LINEAR_MIPMAP_NEAREST) blends between levels instead, so no line
++    // shows where the level changes (Tears of the Kingdom's ground). Compare and min / max samplers keep the game's settings. The anisotropy floor is upstream's DM_NVN_ANISO
++    { static int tl = -1;
++      if (tl < 0) { const char *e = getenv("DM_NVN_TRILINEAR"); tl = e && atoi(e) > 0; if (tl) MLOG("DM_NVN_TRILINEAR: nearest-mip linear samplers blend between levels"); }
++      if (tl && p.magf && p.minf == 3 && !p.cmp_mode && p.reduction != 1 && p.reduction != 2) d.mipFilter = MTLSamplerMipFilterLinear; }
      if (p.cmp_mode) d.compareFunction = (MTLCompareFunction)(p.cmp_func - 1);
      // Reduction (NVN 1 min / 2 max): the minimum or maximum of the texels a filtered sample covers, per channel (Metal 26). Pokémon Legends: Z-A builds its depth pyramid with a min sampler
      // (151607c7a92386cc reads the level above at an explicit LOD) and tests occlusion boxes against it; averaged, the pyramid is nearer than the scene at depth edges. Metal ignores the reduction
 diff --git a/docs/env_switches.tsv b/docs/env_switches.tsv
-index 5c2b71b..ff5f51f 100644
+index 7974fe0..3773a9d 100644
 --- a/docs/env_switches.tsv
 +++ b/docs/env_switches.tsv
-@@ -35,6 +35,7 @@ DM_ENV_FILE	path	`=<file>` makes `build_ipa.sh` bake its `KEY=VALUE` lines into
- DM_ENV_FILE_KEYS	switch	Set by the iOS app and the Mac launcher at launch to the space-separated names an env file set; the settings screen keeps those values and shows them greyed out
- DM_ENV_LAUNCH_KEYS	switch	Set at launch by the Mac launcher (the launcher settings already in the environment) and the iOS app (every DM_* variable already in it) to the space-separated names; the settings screen keeps those values and shows them greyed out
- DM_EXEC_OUT	path	File `oe::ExecuteProgram` records the next program and its parameters in, then the app ends (the iOS app of a game of several programs sets it to `Documents/program.bin`)
-+DM_FAKE_RTLD	switch	`0` turns off the stand-in rtld QueryMemory reports below the lowest module when an ExeFS mod is loaded (on by default then): exlaunch mods that walk the address space (UltraCam) take the first module for rtld and the second for main
- DM_FD_LOG	diagnostic	`=<seconds>` logs, every that many seconds, the number and kinds of file descriptors the process has open
- DM_FIXED_TIME	switch	`=<seconds>`: the user clock always returns that time and the host time zone is pinned to UTC, for deterministic comparison
- DM_FOCUS_KEEP	switch	`1` keeps the game in focus while its Mac window is up, whichever app is active (minimizing still counts); `scripts/regress.py` sets it, so another app taking the key window during a run does not pause a game that stops out of focus
-@@ -115,6 +116,7 @@ DM_NRO	switch	`0` turns off loading of the NRO modules the game's NRR files regi
- DM_NRO_CAPTURE	diagnostic	folder: a `nn::ro::LoadModule` with no rewritten copy writes the image to `<folder>/<SHA-256>.nro` and ends the run (the NSP script's capture of an NRO the game decodes at run time)
- DM_NRO_DIR	path	folder of NROs the shader split reads like `main`, and in which it finds a CRA archive's file table (the NSP script sets it for a captured NRO)
- DM_NVN_ALLOCPROF	diagnostic	`=1` charges Metal allocation growth to each replayed op type and function, and logs command allocator sizes and each new texture (serial, size, format, storage); `=2` also gives each main submission a fresh command allocator and reports command memory by operation, by encoder, by submission size and the indirect-count multi-draws encoded
-+DM_NVN_ANISO	player	`=<2..16>`: the game's linear mipmapped samplers filter with at least that anisotropy (compare and min / max samplers excepted); off by default. Tears of the Kingdom asks for none, and its ground blurs a few metres ahead
- DM_NVN_API	switch	`=<major>.<minor>` overrides the NVN API version `nvnDeviceGetInteger` reports (by default decided by the SDK version or the profile's `device_api`: 55.15 for SDK 11 and later, 53.313 before)
- DM_NVN_BARRIER	switch	How draw passes are ordered: `full` (default) waits for all earlier GPU work, `game` only for the previous pass's fragment stage unless the game set a barrier, `ab` alternates with the `DM_AB` phases
- DM_NVN_BC_ALIAS	diagnostic	Set 0 to send copies to an uncompressed alias instead of its block-compressed storage, for an A/B check; default 1
-@@ -206,6 +208,7 @@ DM_NVN_TEXINFO	diagnostic	`=<W>x<H>` logs storage and description of every textu
- DM_NVN_TEXRAW	diagnostic	`=<serial>,…` or `info` (the textures `DM_NVN_TEXINFO` picked out): saves those textures' raw bytes at the `DM_NVN_TEXDUMP` frame, with a text header line
- DM_NVN_TEXSNAP	diagnostic	`=<in-frame pass index>,…`: with `DM_NVN_TEXDUMP`, copies those passes' colour attachments as they end and saves them with the end-of-frame dump
- DM_NVN_TREG_ID	diagnostic	`=<n>` logs every registration of texture ID n: what it holds from then on, and the frame being recorded
+@@ -312,6 +312,7 @@ DM_NVN_TEXSNAP	diagnostic	`=<in-frame pass index>,…`: with `DM_NVN_TEXDUMP`, c
+ DM_NVN_TEX_EVICT_IDLE	switch	`1` / `0` forces periodic (every 10 s) eviction of uploaded packaged textures unused for 30 s (`pkg_sweep`) on or off; by default enabled on devices whose Metal recommended working set is under 6 GB (8 GB iPhones/iPads/Macs) and off elsewhere (where memory pressure alone evicts them)
+ DM_NVN_TF_CPU	switch	`0` sends every transform feedback capture through the `tf_prepare` dispatch in a render pass of its own, as before; by default the capture state is kept on the CPU from a begin until a resume or a geometry capture takes it from the GPU, and captures that follow each other share one pass, behind barriers inside it where one may touch what another read or wrote
+ DM_NVN_TREG_ID	diagnostic	`=<n>` logs every registration of texture ID n: what it holds from then on (with the view's levels, layers and target), and the frame being recorded
 +DM_NVN_TRILINEAR	player	`=1`: samplers that pick the nearest mip level (LINEAR_MIPMAP_NEAREST) blend between levels instead, so no line shows where the level changes; off by default
  DM_NVN_TSV	diagnostic	`=<path>` writes the per-frame NVN call table and timing rows (frame, metric, value) to a TSV, read by `scripts/bench.py`
  DM_NVN_TSV_CALLS	diagnostic	`0` makes `DM_NVN_TSV` write only the timing rows, without the call counts (about two thirds of the file)
