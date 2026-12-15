@@ -30,6 +30,9 @@ func ouvrirHome(appui: Bool) {
     guard present(), appui || depuisReveil() > 90 else { return }
     if FileManager.default.fileExists(atPath: NSHomeDirectory() + "/Library/Application Support/Salon/veille-off") { return }
     if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleIdentifier == "fr.anas.salon" }) { return }
+    // un jeu lancé sans Home (Finder, Terminal) est devant : chaque bouton pressé en jouant rouvrait Home par-dessus la partie
+    if let devant = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+       ["org.nxnative.", "org.macnativegames.", "com.zagrios.obelisk.game."].contains(where: { devant.hasPrefix($0) }) { return }
     dernier = Date()
     let c = NSWorkspace.OpenConfiguration(); c.activates = true
     NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/Home.app"), configuration: c) { _, _ in }
