@@ -2449,7 +2449,8 @@ struct Tile: View {
         .frame(width: Tile.cote, height: Tile.cote).clipped()
         // l'avancement est dessiné dans la tuile : il est rogné et agrandi avec elle, et son pourcentage est celui de la pastille (TacheView.fraction)
         .overlay { if let t = tache { TimelineView(.periodic(from: .now, by: 1)) { tl in EnMiseAJour(fraction: TacheView.fraction(t, tl.date)) }.transition(.opacity) } }
-        .overlay(alignment: .topTrailing) { if maj, tache == nil { Image(systemName: "arrow.down").font(.system(size: 13, weight: .black)).foregroundStyle(.black).frame(width: 30, height: 30).background(Circle().fill(.white)).shadow(color: .black.opacity(0.4), radius: 5).padding(12) } }
+        .overlay(alignment: .topTrailing) { if maj, tache == nil { Image(systemName: "arrow.down").font(.system(size: 13, weight: .black)).foregroundStyle(.black).frame(width: 30, height: 30).background(Circle().fill(.white)).shadow(color: .black.opacity(0.4), radius: 5).padding(12).transition(.scale(scale: 0.6).combined(with: .opacity)) } }
+        .animation(.easeInOut(duration: 0.45), value: tache != nil).animation(.easeInOut(duration: 0.3), value: maj)
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(selected ? 1 : 0), lineWidth: 3))
         .shadow(color: .black.opacity(selected ? 0.55 : 0.3), radius: selected ? 16 : 8, y: selected ? 10 : 5)
@@ -3332,7 +3333,7 @@ struct EnMiseAJour: View {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.24))
-                        if let f { Capsule().fill(.white).frame(width: max(5, geo.size.width * f)).animation(.easeInOut(duration: 0.9), value: f) }
+                        if let f { Capsule().fill(.white).frame(width: max(5, geo.size.width * f)).animation(.linear(duration: 1), value: f) }
                         else {   // pas encore de mesure : un trait qui va et vient
                             Capsule().fill(.white).frame(width: geo.size.width * 0.3).offset(x: glisse ? geo.size.width * 0.7 : 0)
                                 .animation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true), value: glisse).onAppear { glisse = true }
@@ -3360,7 +3361,7 @@ struct BoutonTache: View {
             texte(f).foregroundStyle(.white).background(Color.black.opacity(0.45)).background(.ultraThinMaterial)
                 .overlay { GeometryReader { geo in
                     texte(f).foregroundStyle(.black).frame(width: geo.size.width, height: geo.size.height).background(Color.white)
-                        .mask(alignment: .leading) { Rectangle().frame(width: geo.size.width * part).animation(.easeInOut(duration: 0.9), value: part) } } }
+                        .mask(alignment: .leading) { Rectangle().frame(width: geo.size.width * part).animation(.linear(duration: 1), value: part) } } }
                 .clipShape(Capsule()).overlay(Capsule().strokeBorder(.white.opacity(0.5), lineWidth: 1.5))
         }
     }
@@ -3653,17 +3654,17 @@ struct Screen: View {
                         else { Text(g.name.uppercased()).font(.system(size: 52, weight: .black).width(.expanded)).tracking(1).lineLimit(1).minimumScaleFactor(0.5).shadow(radius: 12) }
                         HStack(spacing: 16) {
                             // une tâche en cours sur ce jeu (mise à jour, reconstruction) : le bouton devient sa barre d'avancement, et la pastille du bas s'efface
-                            if let t = lib.tacheSur(g) { BoutonTache(t: t).onTapGesture { lib.openTacheMenu() } } else {
-                            HStack(spacing: 10) { if let sym = lib.hints.ok.symbol { Image(systemName: sym.replacingOccurrences(of: ".circle", with: ".circle.fill")).font(.system(size: 22)) } else { Text(lib.hints.ok.text).font(.system(size: 15, weight: .bold)).padding(.horizontal, 6).overlay(Capsule().stroke(.black.opacity(0.6), lineWidth: 1.5)) }; Text(lib.running != nil ? "En cours…" : lib.enFond(g) ? "Reprendre" : g.id.hasPrefix("construction:") ? "Construction" : lib.majAttend(g) ? "Mettre à jour" : "Jouer").font(.system(size: 20, weight: .semibold, design: .rounded)) }
+                            if let t = lib.tacheSur(g) { BoutonTache(t: t).onTapGesture { lib.openTacheMenu() }.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading))) } else {
+                            HStack(spacing: 10) { if let sym = lib.hints.ok.symbol { Image(systemName: sym.replacingOccurrences(of: ".circle", with: ".circle.fill")).font(.system(size: 22)) } else { Text(lib.hints.ok.text).font(.system(size: 15, weight: .bold)).padding(.horizontal, 6).overlay(Capsule().stroke(.black.opacity(0.6), lineWidth: 1.5)) }; Text(lib.running != nil ? "En cours…" : lib.enFond(g) ? "Reprendre" : g.id.hasPrefix("construction:") ? "Construction" : lib.majAttend(g) ? "Mettre à jour" : "Jouer").font(.system(size: 20, weight: .semibold, design: .rounded)).contentTransition(.opacity).animation(.easeInOut(duration: 0.3), value: lib.majAttend(g)) }
                                 .foregroundStyle(.black).padding(.horizontal, 34).padding(.vertical, 14).background(Capsule().fill(.white.opacity(lib.running == nil ? 1 : 0.5)))
                                 .shadow(color: .white.opacity(pulse ? 0.45 : 0.1), radius: pulse ? 22 : 8).scaleEffect(pulse ? 1.02 : 1.0)
                                 .onAppear { withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { pulse = true } }
-                                .onTapGesture { lib.launch() }
+                                .onTapGesture { lib.launch() }.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
                             }
                             Image(systemName: "ellipsis").font(.system(size: 20, weight: .bold)).frame(width: 54, height: 54).background(Circle().fill(.black.opacity(0.4))).overlay(Circle().stroke(.white.opacity(0.24), lineWidth: 1.5))
                                 .onTapGesture { lib.openOptions() }
-                            if let t = lib.tacheSur(g) { TimelineView(.periodic(from: .now, by: 1)) { tl in Text(TacheView.restant(t, tl.date)).font(.system(size: 16, weight: .medium, design: .rounded).monospacedDigit()).opacity(0.8).shadow(radius: 6) } }
-                        }.padding(.top, 14)
+                            if let t = lib.tacheSur(g) { TimelineView(.periodic(from: .now, by: 1)) { tl in Text(TacheView.restant(t, tl.date)).font(.system(size: 16, weight: .medium, design: .rounded).monospacedDigit()).opacity(0.8).shadow(radius: 6) }.transition(.opacity) }
+                        }.padding(.top, 14).animation(coule, value: lib.tacheSur(g) != nil)   // le bouton passe d'un état à l'autre en fondu, jamais d'un coup
                     }.padding(.horizontal, 84).padding(.bottom, 22).foregroundStyle(.white)
                      .id("info-\(g.id)").transition(.asymmetric(insertion: .offset(x: 28).combined(with: .opacity), removal: .opacity))
                 } else {
@@ -3702,10 +3703,12 @@ struct Screen: View {
             if lib.bienvenue { BienvenueView(lib: lib).transition(.opacity).zIndex(18) }
             if lib.ouverture { OuvertureView(lib: lib).zIndex(20) }
             if lib.installation, let t = lib.tache { InstallationView(lib: lib, t: t).transition(.opacity).zIndex(19) }
-            if let t = lib.tache, !lib.installation, lib.current.flatMap({ lib.tacheSur($0) }) == nil {   // l'avancement du jeu visé est sur son bouton
-                TacheView(lib: lib, t: t).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.trailing, 84).padding(.bottom, 30)   // sur la ligne des aides, à la marge de l'écran
-                    .transition(.asymmetric(insertion: .offset(y: 16).combined(with: .opacity), removal: .opacity)).zIndex(15)   // part en fondu ; le rang fixe garde la vue dessinée pendant qu'elle s'efface
-            }
+            ZStack {
+                if let t = lib.tache, !lib.installation, lib.current.flatMap({ lib.tacheSur($0) }) == nil {   // l'avancement du jeu visé est sur son bouton
+                    TacheView(lib: lib, t: t).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.trailing, 84).padding(.bottom, 30)   // sur la ligne des aides, à la marge de l'écran
+                        .transition(.asymmetric(insertion: .offset(y: 16).combined(with: .opacity), removal: .opacity)).zIndex(15)   // part en fondu ; le rang fixe garde la vue dessinée pendant qu'elle s'efface
+                }
+            }.animation(.easeInOut(duration: 0.35), value: lib.current.flatMap({ lib.tacheSur($0) }) == nil).zIndex(15)
             if let r = lib.running {
                 // Écran « en cours de jeu » : derrière le jeu (bureau), ou visible quand le jeu est sur l'autre écran / en fenêtre
                 NowPlayingView(lib: lib, game: r).transition(.opacity)
@@ -5237,7 +5240,9 @@ extension Library {
         guard var t = tache else { return }
         tacheProcess = nil; t.fini = true
         if code == 0 {
-            t.fraction = 1; if !t.etape.contains("déjà à jour") { t.etape = "Terminé" }; tache = t; Sounds.shared.play("valider")
+            t.fraction = 1; if !t.etape.contains("déjà à jour") { t.etape = "Terminé" }; Sounds.shared.play("valider")
+            // la mise à jour d'un jeu finit sans pastille : le son suffit, la tuile et le bouton reviennent à « Jouer »
+            if t.jeux.isEmpty || installation { tache = t } else { withAnimation(.easeInOut(duration: 0.5)) { tache = nil } }
             if installation { DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { withAnimation(.easeInOut(duration: 0.6)) { self.installation = false } } }   // l'installation finie : la bibliothèque apparaît
             Library.noterChantiers(Library.chantiers().filter { !t.jeux.contains($0.id) }); load()
             if let c = tacheScript, !t.etape.contains("déjà à jour") { Library.noterDuree(c, Date().timeIntervalSince(t.debut)) }
