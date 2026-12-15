@@ -747,7 +747,7 @@ final class Library: ObservableObject {
         let a = art[g.id]; let st = stats[g.id]
         let played = st?.lastPlayed.map { "Dernière partie \($0.formatted(.relative(presentation: .named)))" } ?? "Jamais joué"
         var items: [SalonMenuItem] = [
-            SalonMenuItem(label: "Jouer", detail: g.viaHome ? (g.appPC?.hasPrefix("exe:") == true ? "Jeu Windows, lancé par Home" : g.appPC?.hasPrefix("steam:") == true ? "Steam, lancé par Home" : "Epic Games, lancé par Home") : nil, icon: "play.fill", action: { self.menu = nil; self.launch() }),
+            SalonMenuItem(label: majAttend(g) ? "Jouer sans la mise à jour" : "Jouer", detail: majAttend(g) ? "En ligne, le jeu peut refuser de se connecter sans sa mise à jour" : g.viaHome ? (g.appPC?.hasPrefix("exe:") == true ? "Jeu Windows, lancé par Home" : g.appPC?.hasPrefix("steam:") == true ? "Steam, lancé par Home" : "Epic Games, lancé par Home") : nil, icon: "play.fill", action: { self.menu = nil; self.majSans.insert(g.id); self.launch() }),
             SalonMenuItem(label: "Apparence", icon: "paintpalette.fill", action: { self.openApparence(g) }),
         ]
         if Atelier.modsPossibles(g) {
@@ -1066,8 +1066,8 @@ final class Library: ObservableObject {
     }
     // MARK: Mises à jour des jeux PC
     // Home regarde si une mise à jour attend un jeu Epic (pc.command maj : une question à Epic, rien n'est téléchargé) : au démarrage,
-    // au retour d'une partie, au plus toutes les 20 min par jeu. Il ne la lance pas seul : la tuile porte une pastille et, au lancement,
-    // Home demande. Avec « Mises à jour automatiques des jeux » (coupé par défaut), il la télécharge dès qu'il la voit, hors partie.
+    // au retour d'une partie, au plus toutes les 20 min par jeu. Il ne la lance pas seul : la tuile porte une pastille et le bouton du jeu
+    // dit « Mettre à jour » à la place de « Jouer » (jouer quand même : Options → Jouer sans la mise à jour). Avec « Mises à jour automatiques des jeux » (coupé par défaut), il la télécharge dès qu'il la voit, hors partie.
     // Steam : home-steam ne sait pas encore dire si une mise à jour attend ; elle reste dans Options → Mises à jour.
     struct MajJeu { let version: String; let taille: Int64? }
     @Published var majJeux: [String: MajJeu] = [:]
@@ -1101,15 +1101,10 @@ final class Library: ObservableObject {
                                        : lancer("pc.command", ["installer", a], titre: "Mise à jour de \(g.name)", jeux: [g.id])
         if ok { apresTache = { self.majJeux[g.id] = nil; self.majVues[g.id] = nil; self.verifierMajJeux() } }
     }
-    func openMajDispo(_ g: Game, _ m: MajJeu) {
-        Sounds.shared.play("ouvrir")
-        let taille = m.taille.map { "\(Library.tailleLisible($0)) à télécharger" }
-        menu = SalonMenu(title: "Mise à jour disponible", subtitle: g.name, items: [
-            SalonMenuItem(label: "Mettre à jour", detail: taille ?? "Télécharge la dernière version", icon: "arrow.down.circle.fill", tint: .green, action: { self.menu = nil; self.mettreAJourJeu(g) }),
-            SalonMenuItem(label: "Jouer sans", detail: "En ligne, le jeu peut refuser de se connecter sans sa mise à jour", icon: "play.fill", action: { self.menu = nil; self.majSans.insert(g.id); self.launch() }),
-            SalonMenuItem(label: "Plus tard", detail: "Home redemandera au prochain lancement", icon: "clock.fill", action: { self.closeMenu() }),
-        ], hero: "arrow.down.circle.fill", back: { self.closeMenu() })
-    }
+    /// Une mise à jour attend ce jeu et on n'a pas choisi de jouer sans : son bouton dit « Mettre à jour »
+    func majAttend(_ g: Game) -> Bool { majJeux[g.id] != nil && !majSans.contains(g.id) }
+    /// La tâche en cours qui porte sur ce jeu : son bouton devient la barre d'avancement
+    func tacheSur(_ g: Game) -> Tache? { tache.flatMap { !$0.fini && $0.erreur == nil && $0.jeux.contains(g.id) ? $0 : nil } }
     func openMisesAJour() {
         let app = Bundle.main.bundleURL
         let date = (try? app.appendingPathComponent("Contents/MacOS/Salon").resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
@@ -1431,7 +1426,8 @@ final class Library: ObservableObject {
         if g.id.hasPrefix("construction:") { Sounds.shared.play("ouvrir"); menu = chantierMenu(g); return }   // un jeu en construction : avancement, reprise ou abandon
         if enFond(g) { Sounds.shared.play("valider"); reprendre(); return }   // il tourne encore derrière : on y retourne
         if let f = fond, f.jeu.id != g.id, f.app?.isTerminated == false || f.direct?.isRunning == true { toast = "\(f.jeu.name) est encore ouvert : ferme-le d'abord"; Sounds.shared.play("retour"); return }   // jamais deux jeux à la fois
-        if let m = majJeux[g.id], !majSans.contains(g.id), tache.map({ $0.fini || !$0.jeux.contains(g.id) }) ?? true { openMajDispo(g, m); return }   // une mise à jour attend : Home demande, il ne décide pas seul
+        if tacheSur(g) != nil { openTacheMenu(); return }   // en cours de mise à jour ou de reconstruction : pas lancé, son avancement
+        if majAttend(g) { Sounds.shared.play("valider"); mettreAJourJeu(g); return }   // une mise à jour attend : le bouton dit « Mettre à jour » et la lance ; jouer sans : Options → Jouer
         if g.pc, let b = Compat.bloque(g) { openBloque(g.name, b); return }   // un jeu que son éditeur refuse sur Mac et Linux : pas lancé, la raison affichée
         running = g; startedAt = Date(); Sounds.shared.play("valider"); overlay = true; lastInput = Date(); applySavedVolume(g)
         if config.capture ?? true {
@@ -3347,6 +3343,28 @@ struct EnMiseAJour: View {
         }.foregroundStyle(.white)
     }
 }
+/// Le bouton du jeu pendant sa mise à jour : « Mise à jour » et le pourcentage, la pastille se remplit de blanc de gauche à droite
+/// (le texte passe du blanc au noir là où elle est remplie). Le même pourcentage que sur la tuile (TacheView.fraction).
+struct BoutonTache: View {
+    let t: Tache
+    private func texte(_ f: Double?) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "arrow.down.circle.fill").font(.system(size: 22))
+            Text(t.titre.hasPrefix("Mise à jour") ? "Mise à jour" : "En cours").font(.system(size: 20, weight: .semibold, design: .rounded))
+            if let f { Text("\(Int((min(max(f, 0), 1) * 100).rounded())) %").font(.system(size: 18, weight: .black).width(.expanded).monospacedDigit()).padding(.leading, 6) }
+        }.padding(.horizontal, 34).padding(.vertical, 14).fixedSize()
+    }
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { tl in
+            let f = TacheView.fraction(t, tl.date), part = CGFloat(min(max(f ?? 0, 0), 1))
+            texte(f).foregroundStyle(.white).background(Color.black.opacity(0.45)).background(.ultraThinMaterial)
+                .overlay { GeometryReader { geo in
+                    texte(f).foregroundStyle(.black).frame(width: geo.size.width, height: geo.size.height).background(Color.white)
+                        .mask(alignment: .leading) { Rectangle().frame(width: geo.size.width * part).animation(.easeInOut(duration: 0.9), value: part) } } }
+                .clipShape(Capsule()).overlay(Capsule().strokeBorder(.white.opacity(0.5), lineWidth: 1.5))
+        }
+    }
+}
 /// L'icône de Home dans le Dock pendant une tâche : une barre de progression dessous, comme un téléchargement
 struct DockProgression: View {
     let fraction: Double?
@@ -3634,13 +3652,17 @@ struct Screen: View {
                         if let l = a?.logo { Image(nsImage: l).resizable().scaledToFit().frame(maxWidth: 560, maxHeight: 180, alignment: .leading).shadow(radius: 12) }
                         else { Text(g.name.uppercased()).font(.system(size: 52, weight: .black).width(.expanded)).tracking(1).lineLimit(1).minimumScaleFactor(0.5).shadow(radius: 12) }
                         HStack(spacing: 16) {
-                            HStack(spacing: 10) { if let sym = lib.hints.ok.symbol { Image(systemName: sym.replacingOccurrences(of: ".circle", with: ".circle.fill")).font(.system(size: 22)) } else { Text(lib.hints.ok.text).font(.system(size: 15, weight: .bold)).padding(.horizontal, 6).overlay(Capsule().stroke(.black.opacity(0.6), lineWidth: 1.5)) }; Text(lib.running != nil ? "En cours…" : lib.enFond(g) ? "Reprendre" : g.id.hasPrefix("construction:") ? "Construction" : "Jouer").font(.system(size: 20, weight: .semibold, design: .rounded)) }
+                            // une tâche en cours sur ce jeu (mise à jour, reconstruction) : le bouton devient sa barre d'avancement, et la pastille du bas s'efface
+                            if let t = lib.tacheSur(g) { BoutonTache(t: t).onTapGesture { lib.openTacheMenu() } } else {
+                            HStack(spacing: 10) { if let sym = lib.hints.ok.symbol { Image(systemName: sym.replacingOccurrences(of: ".circle", with: ".circle.fill")).font(.system(size: 22)) } else { Text(lib.hints.ok.text).font(.system(size: 15, weight: .bold)).padding(.horizontal, 6).overlay(Capsule().stroke(.black.opacity(0.6), lineWidth: 1.5)) }; Text(lib.running != nil ? "En cours…" : lib.enFond(g) ? "Reprendre" : g.id.hasPrefix("construction:") ? "Construction" : lib.majAttend(g) ? "Mettre à jour" : "Jouer").font(.system(size: 20, weight: .semibold, design: .rounded)) }
                                 .foregroundStyle(.black).padding(.horizontal, 34).padding(.vertical, 14).background(Capsule().fill(.white.opacity(lib.running == nil ? 1 : 0.5)))
                                 .shadow(color: .white.opacity(pulse ? 0.45 : 0.1), radius: pulse ? 22 : 8).scaleEffect(pulse ? 1.02 : 1.0)
                                 .onAppear { withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { pulse = true } }
                                 .onTapGesture { lib.launch() }
+                            }
                             Image(systemName: "ellipsis").font(.system(size: 20, weight: .bold)).frame(width: 54, height: 54).background(Circle().fill(.black.opacity(0.4))).overlay(Circle().stroke(.white.opacity(0.24), lineWidth: 1.5))
                                 .onTapGesture { lib.openOptions() }
+                            if let t = lib.tacheSur(g) { TimelineView(.periodic(from: .now, by: 1)) { tl in Text(TacheView.restant(t, tl.date)).font(.system(size: 16, weight: .medium, design: .rounded).monospacedDigit()).opacity(0.8).shadow(radius: 6) } }
                         }.padding(.top, 14)
                     }.padding(.horizontal, 84).padding(.bottom, 22).foregroundStyle(.white)
                      .id("info-\(g.id)").transition(.asymmetric(insertion: .offset(x: 28).combined(with: .opacity), removal: .opacity))
@@ -3670,7 +3692,7 @@ struct Screen: View {
                 .frame(height: 294, alignment: .top).animation(coule, value: lib.categoryIndex)
                 .offset(y: appeared ? 0 : 36).opacity(appeared ? 1 : 0).animation(.timingCurve(0.2, 0.75, 0.2, 1, duration: 0.45), value: appeared)
                 .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { appeared = true } }
-                HStack(spacing: 12) { Pilule(k: lib.hints.ok, t: lib.current == nil ? "Ajouter" : lib.current!.id.hasPrefix("construction:") ? "Construction" : "Jouer"); if lib.current != nil { Pilule(k: lib.hints.options, t: "Options") }; Pilule(k: lib.hints.plus, t: "Menu"); Pilule(k: lib.hints.cat, t: "Catégorie"); Spacer() }
+                HStack(spacing: 12) { Pilule(k: lib.hints.ok, t: lib.current == nil ? "Ajouter" : lib.current!.id.hasPrefix("construction:") ? "Construction" : lib.tacheSur(lib.current!) != nil ? "Avancement" : lib.majAttend(lib.current!) ? "Mettre à jour" : "Jouer"); if lib.current != nil { Pilule(k: lib.hints.options, t: "Options") }; Pilule(k: lib.hints.plus, t: "Menu"); Pilule(k: lib.hints.cat, t: "Catégorie"); Spacer() }
                     .padding(.horizontal, 84).padding(.bottom, 40).foregroundStyle(.white)
             }
             .blur(radius: veiled ? 16 : 0).scaleEffect(veiled ? 0.985 : 1).animation(.easeInOut(duration: 0.35), value: veiled)
@@ -3680,7 +3702,7 @@ struct Screen: View {
             if lib.bienvenue { BienvenueView(lib: lib).transition(.opacity).zIndex(18) }
             if lib.ouverture { OuvertureView(lib: lib).zIndex(20) }
             if lib.installation, let t = lib.tache { InstallationView(lib: lib, t: t).transition(.opacity).zIndex(19) }
-            if let t = lib.tache, !lib.installation {
+            if let t = lib.tache, !lib.installation, lib.current.flatMap({ lib.tacheSur($0) }) == nil {   // l'avancement du jeu visé est sur son bouton
                 TacheView(lib: lib, t: t).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.trailing, 84).padding(.bottom, 30)   // sur la ligne des aides, à la marge de l'écran
                     .transition(.asymmetric(insertion: .offset(y: 16).combined(with: .opacity), removal: .opacity)).zIndex(15)   // part en fondu ; le rang fixe garde la vue dessinée pendant qu'elle s'efface
             }
@@ -4263,7 +4285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var tp = tj; tp.fraction = 0.42
             rendre(ZStack { VStack(alignment: .leading, spacing: 110) { rangee(0.42); rangee(nil); rangee(nil, true) }
                             VStack { Spacer(); HStack { Spacer(); TacheView(lib: lib, t: tp) } }.padding(60) }, "tuiles.png")
-            if let m = { lib.openMajDispo(Game(id: "pc:Sugar", name: "Rocket League", url: URL(fileURLWithPath: "/"), titleID: nil, category: "PC", icon: NSImage(), video: nil), Library.MajJeu(version: "", taille: 4_784_696_520)); return lib.menu }() { rendre(MenuView(lib: lib, menu: m, apercu: 1), "maj-dispo.png") }; lib.menu = nil
+            rendre(ZStack { Color(white: 0.2); VStack(alignment: .leading, spacing: 40) { BoutonTache(t: tp); BoutonTache(t: tj) } }, "bouton-maj.png")
             rendre(BienvenueView(lib: lib, apercu: true), "bienvenue.png")
             rendre(ZStack { Color(white: 0.16); HStack(spacing: 12) { Pilule(k: Key(symbol: "xmark.circle", text: "X"), t: "Jouer"); Pilule(k: Key(text: "L1 R1"), t: "Catégorie"); Pilule(k: Key(text: "Échap"), t: "Fermer"); Pilule(k: Key(text: "⏎"), t: "Choisir") }.foregroundStyle(.white) }, "touches.png")
             // l'écran de démarrage réel (couches Core Animation), dans son état d'arrivée
