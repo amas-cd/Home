@@ -4476,6 +4476,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                  name: c.vendorName ?? c.productCategory, tri: k(gp.buttonY, isSwitch ? "X" : "Y"))
             log("Manette : \(c.vendorName ?? "?") — \(c.productCategory) — pavé:\(gp is GCDualShockGamepad || gp is GCDualSenseGamepad ? "oui" : "non")")
         }
+        // Home derrière une autre app, sans jeu lancé par lui : la manette n'est pas pour lui (un jeu ouvert depuis le Finder faisait naviguer
+        // Home, et valider, en arrière-plan). Seul le bouton Salon compte : il ramène Home devant (on n'est jamais coincé derrière le Terminal).
+        // Les boutons sont notés pressés : rien ne part tout seul au retour au premier plan.
+        if lib.running == nil, !NSApp.isActive {
+            let s = salonB?.isPressed == true
+            if s, prev["home"] != true { log("Manette : bouton Salon, Home revient devant"); NSApp.activate(ignoringOtherApps: true) }
+            prev["home"] = s; prev["ok"] = true; prev["back"] = true; prev["tri"] = true; lastX = 0; lastY = 0; heldX = 0; heldY = 0
+            return
+        }
         // Navigation : un cran par impulsion ; maintenu, répétition après 0,6 s puis toutes les 0,3 s (sondage à 20 Hz). Stick : zone morte large (0,65)
         // Stick moins sensible (user 2026-11-10) : il faut le pousser franchement (0,8) pour un cran, il reste engagé jusqu'à 0,45
         // (pas de crans parasites en relâchant), seul l'axe dominant compte (une diagonale ne bouge plus dans deux sens), et la
