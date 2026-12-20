@@ -112,7 +112,7 @@ Les sections sont marquées `// MARK:`. Cherche-les par nom, les numéros de lig
   par erreur. Demande l'autorisation « enregistrement audio du système » (`NSAudioCaptureUsageDescription`).
 - **`SystemVolume`, `BGM`** : anciens chemins (volume du Mac, Background Music) ; `BGM` ne sert plus que sous macOS 14.0 et 14.1.
 - **`Commande`** : `run()` pour lancer une commande et lire ce qu'elle écrit.
-- **Vues** : `Screen`, `MenuView`, `TacheView` (avancement des scripts lancés dans le Terminal), `HUDView` (au-dessus du jeu), `JoueursView`.
+- **Vues** : `Screen`, `MenuView`, `TacheView` (avancement des scripts lancés dans le Terminal), `DetailTacheView` (« Voir le détail » : toutes les étapes d'une construction nxnative en direct, comptées d'avance par `Avancement.etapes`), `HUDView` (au-dessus du jeu), `JoueursView`.
 - **Manette** : `PadBattery`, `PadSeize` (saisie exclusive pendant le menu rapide).
 - **`Presence`** : écran éteint ou session verrouillée → Home ne joue aucun son et n'écoute pas la manette. L'app de veille, elle,
   n'ouvre Home que si quelqu'un est là : dans les 90 s après un réveil du Mac (`kern.waketime`), il faut presser un bouton.

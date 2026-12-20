@@ -470,6 +470,7 @@ final class Library: ObservableObject {
     /// L'installation des composants occupe tout l'écran, comme la mise en route d'une console : pas de bibliothèque avant la fin.
     /// Si elle échoue, on peut réessayer ou continuer sans (le menu Mode d'utilisation la relance).
     @Published var installation = false
+    @Published var tacheDetail = false   // l'écran « Détail » d'une tâche : ses étapes et leur avancement, en direct
     var bienvenueFige = false   // le choix est fait : l'écran attend la suite, il ne réagit plus
     var installationRelance: (() -> Void)? = nil
     var installationQuittee = Date.distantPast   // le même appui ne doit pas aussi agir sur la bibliothèque qui réapparaît
@@ -3099,8 +3100,30 @@ struct MenuView: View {
 /// temps) : chacune a un poids, celles pas encore commencées sont estimées. Un résumé court de l'étape en cours.
 final class Avancement {
     private var faites: [String] = []; private var nom = ""; private var k = 0; private var n = 0; private var frac = 0.0
+    private var durees: [Double?] = []; private var rate = false; private var prebuild = false
+    private(set) var compte: String? = nil; private(set) var eta: Double? = nil
     var detail: Double { frac }
-    private static let standard = ["rewrite", "shader split", "mac shaders", "mac host", "pipeline", "mac app"]
+    /// La suite d'une construction pour Mac, dans l'ordre. Le moteur n'annonce pas tout d'avance : son « n » grandit en route (5, puis 6, puis 7…),
+    /// parce qu'il ajoute l'archive des pipelines et d'autres étapes au moment de les faire. Home les compte dès le début.
+    private static let standard = ["rewrite", "shader split", "mac shaders", "mac host", "pipeline prebuild", "pipeline archive", "mac app"]
+    /// Ce qui reste après l'étape en cours : les étapes de la suite pas encore vues. « Pipeline prebuild » n'existe que pour un jeu dont le profil a des paires de shaders.
+    private func aVenir() -> [String] {
+        let vues = (faites + [nom]).map { $0.lowercased() }
+        let rang = Avancement.standard.lastIndex { s in vues.contains { $0.contains(s) } } ?? -1
+        return Avancement.standard.enumerated().filter { $0.offset > rang && ($0.element != "pipeline prebuild" || prebuild) }.map { $0.element }
+    }
+    /// La liste entière pour l'écran de détail : faites, en cours, à venir
+    var etapes: [EtapeTache] {
+        guard n > 0 else { return [] }
+        var l = faites.enumerated().map { EtapeTache(nom: Avancement.resume($0.element), etat: rate && nom.isEmpty && $0.offset == faites.count - 1 ? 3 : 2, duree: durees.indices.contains($0.offset) ? durees[$0.offset] : nil) }
+        if !nom.isEmpty { l.append(EtapeTache(nom: Avancement.resume(nom), etat: 1)) }
+        return l + aVenir().map { EtapeTache(nom: Avancement.resume($0)) }
+    }
+    private static func nombre(_ v: Double, _ unite: String) -> String {
+        if unite == "B" { return v >= 1e9 ? String(format: "%.1f Go", v / 1e9) : String(format: "%.0f Mo", v / 1e6) }
+        let f = NumberFormatter(); f.numberStyle = .decimal; f.groupingSeparator = "\u{202F}"; f.maximumFractionDigits = 0
+        return f.string(from: NSNumber(value: v)) ?? "\(Int(v))"
+    }
     private static func poids(_ s: String) -> Double {
         let l = s.lowercased()
         for (cle, p) in [("mac shaders", 38.0), ("pipeline", 26), ("shader split", 8), ("unpack", 7), ("extract", 7), ("mac app", 6), ("rewrite", 5), ("mac host", 4), ("nx_extract", 2)] where l.contains(cle) { return p }
@@ -3108,7 +3131,8 @@ final class Avancement {
     }
     static func resume(_ s: String) -> String {
         let l = s.lowercased()
-        let table: [(String, String)] = [("mac shaders", "Shaders Metal"), ("shader split", "Préparation des shaders"), ("pipeline", "Pipelines"), ("mac app", "Assemblage de l'app"),
+        let table: [(String, String)] = [("pipeline prebuild", "Pipelines de base"), ("pipeline archive", "Archive des pipelines"), ("check", "Vérification des fichiers"), ("exefs", "Mods de code"),
+            ("mac shaders", "Shaders Metal"), ("shader split", "Préparation des shaders"), ("pipeline", "Pipelines"), ("mac app", "Assemblage de l'app"),
             ("mac host", "Moteur du jeu"), ("rewrite", "Réécriture du code"), ("nx_extract", "Outils"), ("dlc", "Contenus additionnels"), ("unpack", "Lecture du jeu"), ("extract", "Lecture du jeu"),
             ("heap", "Vérification"), ("region", "Vérification"), ("capture", "Capture des shaders")]
         for (cle, f) in table where l.contains(cle) { return f }
@@ -3118,11 +3142,7 @@ final class Avancement {
     private func globale() -> Double? {
         guard n > 0 else { return nil }
         let wf = faites.map(Avancement.poids).reduce(0, +), wc = nom.isEmpty ? 0 : Avancement.poids(nom)
-        let vues = (faites + [nom]).map { $0.lowercased() }
-        let manquantes = Avancement.standard.filter { s in !vues.contains { $0.contains(s) } }
-        let reste = max(0, n - k)
-        var wr = manquantes.prefix(reste).map(Avancement.poids).reduce(0, +)
-        if reste > manquantes.count { wr += Double(reste - manquantes.count) * 3 }
+        let wr = aVenir().map(Avancement.poids).reduce(0, +)   // toutes les étapes à venir, pas seulement celles que le moteur a déjà comptées
         let tot = wf + wc + wr
         return tot > 0 ? min(0.99, (wf + wc * frac) / tot) : nil
     }
@@ -3131,15 +3151,25 @@ final class Avancement {
         if l.hasPrefix("{"), let d = l.data(using: .utf8), let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let ev = j["ev"] as? String {
             switch ev {
             case "stage":
-                if (j["k"] as? Int) == 1 { faites = [] }   // une nouvelle construction (la mise à jour du moteur en refait plusieurs)
-                else if !nom.isEmpty, !faites.contains(nom) { faites.append(nom) }
-                nom = j["name"] as? String ?? ""; k = j["k"] as? Int ?? k; n = j["n"] as? Int ?? n; frac = 0
+                if (j["k"] as? Int) == 1 { faites = []; durees = []; rate = false }   // une nouvelle construction (la mise à jour du moteur en refait plusieurs)
+                else if !nom.isEmpty, !faites.contains(nom) { faites.append(nom); durees.append(nil) }
+                nom = j["name"] as? String ?? ""; k = j["k"] as? Int ?? k; n = j["n"] as? Int ?? n; frac = 0; compte = nil; eta = nil
                 return (Avancement.resume(nom), globale())
+            case "game":   // le jeu est connu : son profil dit si les pipelines de base seront préparés
+                if let t = j["title_id"] as? String { prebuild = FileManager.default.fileExists(atPath: Atelier.home.appendingPathComponent("moteur/engine/dm/games/\(t)/shader_pairs.tsv").path) }
+                return (nil, globale())
+            case "step": compte = nil; eta = nil; return (nil, globale())   // une autre partie de l'étape : son compteur repart
             case "progress":
                 if let f = j["frac"] as? Double { frac = f }
+                let u = j["unit"] as? String ?? "", mots = ["shaders": "shaders", "files": "fichiers", "pipelines": "pipelines", "pairs": "paires"]
+                if let d = (j["done"] as? NSNumber)?.doubleValue, let t = (j["total"] as? NSNumber)?.doubleValue, t > 0 {
+                    compte = "\(Avancement.nombre(d, u)) / \((j["est"] as? Bool ?? false) ? "~" : "")\(Avancement.nombre(t, u))" + (u == "B" || u.isEmpty ? "" : " " + (mots[u] ?? u))
+                } else { compte = nil }
+                eta = (j["eta"] as? NSNumber)?.doubleValue
                 return (nil, globale())
             case "stage_end":
-                frac = 1; if !nom.isEmpty, !faites.contains(nom) { faites.append(nom) }; nom = ""
+                frac = 1; compte = nil; eta = nil; if j["ok"] as? Bool == false { rate = true }
+                if !nom.isEmpty, !faites.contains(nom) { faites.append(nom); durees.append((j["elapsed"] as? NSNumber)?.doubleValue) }; nom = ""
                 return (nil, globale())
             case "say":
                 if let m = j["msg"] as? String, m.hasPrefix("done:") { return ("Terminé", 1) }
@@ -3183,7 +3213,11 @@ struct Tache {
     var detail: Double = 0   // l'avancement à l'intérieur de l'étape en cours (0 à 1), quand le script le donne (un téléchargement)
     var fini = false; var erreur: String? = nil
     var attendu: Double? = nil   // la durée de la dernière fois (ou une estimation) : barre et temps restant d'après le temps passé
+    var etapes: [EtapeTache] = []   // la liste entière, faites et à venir, quand le script la donne (nxnative) : l'écran « Détail »
+    var compte: String? = nil; var restantEtape: Double? = nil   // l'étape en cours : « 7 398 / 12 811 shaders », et le temps qu'il lui reste d'après le moteur
 }
+/// Une étape d'une construction, pour l'écran de détail. etat : 0 à venir, 1 en cours, 2 faite, 3 arrêtée sur une erreur
+struct EtapeTache: Equatable { var nom: String; var etat = 0; var duree: Double? = nil }
 final class TamponLignes { var data = Data() }
 struct TacheView: View {
     @ObservedObject var lib: Library; let t: Tache
@@ -3497,6 +3531,81 @@ struct InstallationView: View {
     }
     private func avancer(_ etape: String) { if let i = etapes.firstIndex(where: { etape.hasPrefix($0.cle) }), i > rang { rang = i } }
 }
+/// Le détail d'une tâche, en direct : l'anneau et le temps restant à gauche, à droite toutes les étapes de la construction, celles
+/// faites cochées avec leur durée, celle en cours avec son compteur (« 7 398 / 12 811 shaders ») et sa barre, celles à venir en gris.
+/// La liste est entière dès le début (Avancement.etapes) : « étape 5 sur 8 » ne change pas en route. On regarde seulement ; un bouton ferme.
+struct DetailTacheView: View {
+    @ObservedObject var lib: Library; let t: Tache
+    @State private var paru = false
+    private static func temps(_ s: Double) -> String { s < 60 ? "\(max(1, Int(s))) s" : s < 3600 ? "\(Int(s / 60)) min \(String(format: "%02d", Int(s) % 60))" : "\(Int(s / 3600)) h \(String(format: "%02d", Int(s) % 3600 / 60))" }
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { tl in
+            let echec = t.erreur != nil, fini = t.fini && !echec
+            let fr = fini ? 1 : min(0.995, max(0, TacheView.fraction(t, tl.date) ?? 0))
+            let rang = t.etapes.firstIndex { $0.etat == 1 } ?? t.etapes.filter { $0.etat >= 2 }.count
+            ZStack {
+                Color(red: 0.02, green: 0.02, blue: 0.05).opacity(0.96)
+                Circle().fill(Library.violet[1]).frame(width: 1100, height: 1100).blur(radius: 240).opacity(0.2).offset(y: 320)
+                VStack(spacing: 0) {
+                    Text(t.titre.uppercased()).font(.system(size: 40, weight: .black).width(.expanded)).tracking(3).lineLimit(1).minimumScaleFactor(0.5).frame(maxWidth: 1500)
+                    Text(echec ? (t.erreur ?? "Arrêtée") : fini ? "Terminé" : t.etapes.isEmpty ? t.etape : "Étape \(min(rang + 1, t.etapes.count)) sur \(t.etapes.count)")
+                        .font(.system(size: 24, weight: .medium)).foregroundStyle(echec ? Color.orange : .white).opacity(echec ? 1 : 0.6).lineLimit(2).multilineTextAlignment(.center).frame(maxWidth: 1200).padding(.top, 14)
+                    HStack(alignment: .center, spacing: 110) {
+                        VStack(spacing: 26) {
+                            ZStack {
+                                Circle().stroke(.white.opacity(0.12), lineWidth: 9)
+                                Circle().trim(from: 0, to: max(0.01, fr)).stroke(echec ? Color.orange : Color.white, style: StrokeStyle(lineWidth: 9, lineCap: .round)).rotationEffect(.degrees(-90)).animation(.easeInOut(duration: 0.9), value: fr)
+                                if echec { Image(systemName: "exclamationmark").font(.system(size: 96, weight: .bold)).foregroundStyle(Color.orange) }
+                                else if fini { Image(systemName: "checkmark").font(.system(size: 96, weight: .bold)) }
+                                else {
+                                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                        Text("\(Int(fr * 100))").font(.system(size: 104, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(.numericText()).animation(.easeOut(duration: 0.4), value: Int(fr * 100))
+                                        Text("%").font(.system(size: 38, weight: .semibold, design: .rounded)).opacity(0.5)
+                                    }
+                                }
+                            }.frame(width: 330, height: 330)
+                            Text(echec ? " " : fini ? "Tout est prêt" : TacheView.restant(t, tl.date)).font(.system(size: 21, weight: .medium)).opacity(0.55)
+                            Text("Depuis \(DetailTacheView.temps(tl.date.timeIntervalSince(t.debut)))").font(.system(size: 17, weight: .medium).monospacedDigit()).opacity(t.fini ? 0 : 0.35)
+                        }
+                        VStack(alignment: .leading, spacing: 20) {
+                            if t.etapes.isEmpty {   // un script qui ne donne pas sa liste : l'étape en cours, seule
+                                ligne(EtapeTache(nom: t.etape, etat: echec ? 3 : fini ? 2 : 1), 0, 1, echec: echec)
+                            } else {
+                                ForEach(Array(t.etapes.enumerated()), id: \.offset) { i, e in ligne(fini && e.etat < 2 ? EtapeTache(nom: e.nom, etat: 2) : e, i, t.etapes.count, echec: echec) }
+                            }
+                        }.frame(width: 620, alignment: .leading)
+                    }.padding(.top, 64)
+                    HStack(spacing: 12) { Pilule(k: lib.hints.back, t: "Retour") }.padding(.top, 54)
+                }.foregroundStyle(.white).opacity(paru ? 1 : 0).offset(y: paru ? 0 : 18)
+                .animation(.easeInOut(duration: 0.4), value: rang).animation(.easeInOut(duration: 0.4), value: t.etapes.count).animation(.easeInOut(duration: 0.5), value: t.fini)
+            }
+        }
+        .ignoresSafeArea().contentShape(Rectangle()).onTapGesture { withAnimation(.easeInOut(duration: 0.35)) { lib.tacheDetail = false } }
+        .onAppear { withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.6)) { paru = true } }
+    }
+    @ViewBuilder private func ligne(_ e: EtapeTache, _ i: Int, _ n: Int, echec: Bool) -> some View {
+        let enCours = e.etat == 1 && !echec, rate = e.etat == 3 || (e.etat == 1 && echec), fait = e.etat == 2
+        HStack(alignment: .top, spacing: 18) {
+            Image(systemName: fait ? "checkmark.circle.fill" : rate ? "exclamationmark.circle.fill" : enCours ? "circle.dotted" : "circle")
+                .font(.system(size: 28, weight: .semibold)).foregroundStyle(rate ? Color.orange : .white).opacity(fait || enCours || rate ? 1 : 0.28).frame(width: 34)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(e.nom).font(.system(size: 26, weight: enCours || rate ? .bold : .semibold, design: .rounded)).opacity(fait ? 0.6 : enCours || rate ? 1 : 0.32).lineLimit(1)
+                    if fait, let d = e.duree, d >= 1 { Text(DetailTacheView.temps(d)).font(.system(size: 17, weight: .medium).monospacedDigit()).opacity(0.35) }
+                }
+                if enCours {
+                    let d = min(1, max(0, t.detail))
+                    let droite = [t.compte, t.detail > 0 ? "\(Int(d * 100)) %" : nil, t.restantEtape.flatMap { $0 >= 1 ? "encore " + DetailTacheView.temps($0) : nil }].compactMap { $0 }.joined(separator: " · ")
+                    Text(droite.isEmpty ? "En cours…" : droite).font(.system(size: 18, weight: .medium).monospacedDigit()).opacity(0.6).contentTransition(.numericText())
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.14)).frame(width: 480, height: 6)
+                        Capsule().fill(.white).frame(width: max(6, 480 * d), height: 6).animation(.easeInOut(duration: 0.6), value: d)
+                    }.padding(.top, 2)
+                }
+            }
+        }
+    }
+}
 struct PickerView: View {
     @ObservedObject var lib: Library
     @State private var recherche = ""
@@ -3703,6 +3812,7 @@ struct Screen: View {
             if lib.bienvenue { BienvenueView(lib: lib).transition(.opacity).zIndex(18) }
             if lib.ouverture { OuvertureView(lib: lib).zIndex(20) }
             if lib.installation, let t = lib.tache { InstallationView(lib: lib, t: t).transition(.opacity).zIndex(19) }
+            if lib.tacheDetail, !lib.installation, let t = lib.tache { DetailTacheView(lib: lib, t: t).transition(.opacity).zIndex(16) }
             ZStack {
                 if let t = lib.tache, !lib.installation, lib.current.flatMap({ lib.tacheSur($0) }) == nil {   // l'avancement du jeu visé est sur son bouton
                     TacheView(lib: lib, t: t).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.trailing, 84).padding(.bottom, 30)   // sur la ligne des aides, à la marge de l'écran
@@ -4289,6 +4399,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             rendre(ZStack { VStack(alignment: .leading, spacing: 110) { rangee(0.42); rangee(nil); rangee(nil, true) }
                             VStack { Spacer(); HStack { Spacer(); TacheView(lib: lib, t: tp) } }.padding(60) }, "tuiles.png")
             rendre(ZStack { Color(white: 0.2); VStack(alignment: .leading, spacing: 40) { BoutonTache(t: tp); BoutonTache(t: tj) } }, "bouton-maj.png")
+            var td = Tache(titre: "Construction de Super Mario Bros. Wonder", log: URL(fileURLWithPath: "/tmp/x.log")); td.etape = "Shaders Metal"; td.fraction = 0.41; td.detail = 0.577
+            td.compte = "7\u{202F}398 / 12\u{202F}811 shaders"; td.restantEtape = 144; td.debut = Date().addingTimeInterval(-225)
+            td.etapes = [EtapeTache(nom: "Lecture du jeu", etat: 2, duree: 3), EtapeTache(nom: "Vérification des fichiers", etat: 2, duree: 0.1), EtapeTache(nom: "Réécriture du code", etat: 2, duree: 20),
+                         EtapeTache(nom: "Préparation des shaders", etat: 2, duree: 8), EtapeTache(nom: "Shaders Metal", etat: 1), EtapeTache(nom: "Moteur du jeu"), EtapeTache(nom: "Archive des pipelines"), EtapeTache(nom: "Assemblage de l'app")]
+            rendre(DetailTacheView(lib: lib, t: td), "detail-tache.png")
             rendre(BienvenueView(lib: lib, apercu: true), "bienvenue.png")
             rendre(ZStack { Color(white: 0.16); HStack(spacing: 12) { Pilule(k: Key(symbol: "xmark.circle", text: "X"), t: "Jouer"); Pilule(k: Key(text: "L1 R1"), t: "Catégorie"); Pilule(k: Key(text: "Échap"), t: "Fermer"); Pilule(k: Key(text: "⏎"), t: "Choisir") }.foregroundStyle(.white) }, "touches.png")
             // l'écran de démarrage réel (couches Core Animation), dans son état d'arrivée
@@ -4437,6 +4552,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if lib.installation, lib.tache != nil {   // l'installation des composants : rien d'autre tant qu'elle tourne ; après un échec, réessayer ou continuer sans
             if k == "ok" { lib.installationReessayer() } else if k == "back" || k == "options" { lib.installationPasser() }
             return
+        }
+        if lib.tacheDetail {   // le détail d'une tâche : on regarde, n'importe quel bouton de retour le ferme
+            if lib.tache == nil { lib.tacheDetail = false }
+            else { if k == "back" || k == "ok" || k == "options" { Sounds.shared.play("retour"); withAnimation(.easeInOut(duration: 0.35)) { lib.tacheDetail = false } }; return }
         }
         if lib.saisie != nil { if k == "back" { lib.saisieAnnuler() } else if k == "ok" { lib.saisieValider() }; return }   // la manette : valider ou annuler ; le texte se tape au clavier
         if let p = lib.picker {
@@ -5202,12 +5321,12 @@ extension Library {
             fh.write(d); tampon.data.append(d)
             while let r = tampon.data.firstIndex(of: 0x0a) {
                 let ligne = String(decoding: tampon.data[tampon.data.startIndex..<r], as: UTF8.self); tampon.data.removeSubrange(tampon.data.startIndex...r)
-                let pr = av.lire(ligne); let detail = av.detail
+                let pr = av.lire(ligne); let detail = av.detail, etapes = av.etapes, compte = av.compte, eta = av.eta
                 if pr.etape != nil || pr.fraction != nil {
                     DispatchQueue.main.async {
                         guard var t = self?.tache, !t.fini else { return }
                         if let x = pr.etape { t.etape = x }
-                        t.detail = detail
+                        t.detail = detail; if t.etapes != etapes { t.etapes = etapes }; t.compte = compte; t.restantEtape = eta
                         if let x = pr.fraction { let avant = t.fraction ?? 0; t.fraction = x < avant - 0.5 ? x : max(avant, x) }   // n'avance que dans un sens, sauf construction suivante
                         self?.tache = t
                     }
@@ -5222,7 +5341,7 @@ extension Library {
         }
         do { try p.run() } catch { toast = "Impossible de lancer \(script)"; try? fh.close(); return false }
         log("Tâche : \(titre) — \(script) \(args.joined(separator: " ")) (journal \(logURL.path))")
-        var nouvelle = Tache(titre: titre, log: logURL, jeux: jeux); nouvelle.attendu = Library.dureeAttendue(script, args)
+        tacheDetail = false; var nouvelle = Tache(titre: titre, log: logURL, jeux: jeux); nouvelle.attendu = Library.dureeAttendue(script, args)
         tacheProcess = p; withAnimation(.spring(response: 0.6, dampingFraction: 0.86)) { tache = nouvelle }
         tacheScript = Library.cleDuree(script, args)
         return true
@@ -5270,7 +5389,9 @@ extension Library {
             items.append(SalonMenuItem(label: "Ouvrir dans le dossier", detail: t.log.lastPathComponent, icon: "folder.fill", action: { self.menu = nil; NSWorkspace.shared.activateFileViewerSelecting([t.log]) }))
             items.append(SalonMenuItem(label: "Fermer", icon: "xmark.circle.fill", tint: .gray, action: { self.menu = nil; withAnimation(.easeInOut(duration: 0.5)) { self.tache = nil } }))
         } else {
-            items.append(SalonMenuItem(label: "Continuer", detail: t.etape, icon: "play.fill", action: { self.menu = nil }))
+            items.append(SalonMenuItem(label: "Voir le détail", detail: t.etapes.isEmpty ? t.etape : "\(t.etape) · étape \(min(t.etapes.count, t.etapes.filter { $0.etat >= 2 }.count + 1)) sur \(t.etapes.count)", icon: "list.bullet", action: {
+                self.menu = nil; withAnimation(.easeInOut(duration: 0.35)) { self.tacheDetail = true } }))
+            items.append(SalonMenuItem(label: "Continuer", icon: "play.fill", action: { self.menu = nil }))
             items.append(SalonMenuItem(label: "Ouvrir le journal dans le dossier", detail: t.log.lastPathComponent, icon: "folder.fill", action: { self.menu = nil; NSWorkspace.shared.activateFileViewerSelecting([t.log]) }))
             items.append(SalonMenuItem(label: "Arrêter", icon: "stop.circle.fill", destructive: true, action: {
                 self.menu = nil; if let p = self.tacheProcess { _ = Commande.run("/usr/bin/pkill", ["-TERM", "-P", "\(p.processIdentifier)"]); p.terminate() } }))
