@@ -1252,7 +1252,7 @@ final class Library: ObservableObject {
                     let p = NSOpenPanel(); p.canChooseFiles = true; p.canChooseDirectories = false; p.message = "Le fichier prod.keys de ta console"
                     p.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
                     return p.runModal() == .OK ? p.urls : nil
-                }, back: ici) { u in self.config.cles = u[0].path; self.saveConfig(); ici() } }),
+                }, back: ici) { u in self.config.cles = self.rangerCles(u[0]); self.saveConfig(); ici() } }),
             SalonMenuItem(label: "Construction silencieuse : \((config.discret ?? false) ? "oui" : "non")", detail: (config.discret ?? false) ? "Plus lente, le Mac reste frais" : "Plus rapide, le Mac chauffe", icon: "thermometer.medium", tint: .teal, action: {
                 self.config.discret = !(self.config.discret ?? false); self.saveConfig(); ici() }),
             SalonMenuItem(label: "Garder les caches : \((self.config.garderCaches ?? true) ? "oui" : "non")", detail: (self.config.garderCaches ?? true) ? "Reconstructions courtes" : "Moins de place, reconstructions longues", icon: "externaldrive.fill", tint: .orange, action: {
@@ -5381,21 +5381,42 @@ extension Library {
         let tous = fichiersCandidats(ext: ["nsp", "xci", "nup", "nsz", "xcz"], max: 400); trouvailles = tous
         return Array(tous.filter { let k = Atelier.lire($0).sorte; return k == .base || k == .inconnu }.prefix(40))
     }
-    /// prod.keys : sa place habituelle (~/.switch), sinon le fichier trouvé dans les dossiers regardés
+    /// prod.keys : la copie de Home (<Home>/cles), sinon sa place habituelle (~/.switch), sinon le fichier trouvé dans les dossiers regardés
     nonisolated static func clesCandidates() -> [URL] {
-        let cache = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".switch/prod.keys")
-        return (dossierEssai == nil && FileManager.default.fileExists(atPath: cache.path) ? [cache] : []) + fichiersCandidats(ext: [], noms: ["prod.keys"])
+        let fm = FileManager.default, cache = fm.homeDirectoryForCurrentUser.appendingPathComponent(".switch/prod.keys"), rangee = dossierCles.appendingPathComponent("prod.keys")
+        return [rangee, cache].filter { ($0 == rangee || dossierEssai == nil) && fm.fileExists(atPath: $0.path) } + fichiersCandidats(ext: [], noms: ["prod.keys"])
     }
-    /// Les clés sont prises dès qu'elles sont trouvées, et Home dit où : le joueur n'a rien à montrer. Home retient leur place, sans les copier ni les lire.
+    nonisolated static var dossierCles: URL { Atelier.home.appendingPathComponent("cles") }
+    /// Home garde sa propre copie des clés (prod.keys, et title.keys s'il est à côté) dans <Home>/cles, lisible par le seul utilisateur : le fichier d'origine peut
+    /// quitter Téléchargements sans casser la prochaine construction. Le fichier est copié tel quel, jamais lu. Rend le chemin à retenir (celui d'origine si la copie échoue).
+    func rangerCles(_ u: URL) -> String {
+        let fm = FileManager.default, d = Library.dossierCles
+        if u.deletingLastPathComponent().standardizedFileURL == d.standardizedFileURL { return u.path }
+        do {
+            try fm.createDirectory(at: d, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            for nom in ["prod.keys", "title.keys"] {
+                let de = nom == "prod.keys" ? u : u.deletingLastPathComponent().appendingPathComponent(nom), vers = d.appendingPathComponent(nom)
+                guard fm.fileExists(atPath: de.path) else { continue }
+                if fm.fileExists(atPath: vers.path) { try fm.removeItem(at: vers) }
+                try fm.copyItem(at: de, to: vers); try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: vers.path)
+            }
+            log("Clés de la console copiées dans le dossier de Home (depuis \(u.deletingLastPathComponent().path))")
+            return d.appendingPathComponent("prod.keys").path
+        } catch { log("Clés : copie dans le dossier de Home impossible (\(error.localizedDescription)), Home garde leur place d'origine"); return u.path }
+    }
+    /// Les clés sont prises dès qu'elles sont trouvées, et Home dit où : le joueur n'a rien à montrer. Home en garde une copie chez lui, sans les lire.
     func chercherCles(puis: @escaping () -> Void = {}) {
-        if let c = config.cles, FileManager.default.fileExists(atPath: c) { puis(); return }
+        if let c = config.cles, FileManager.default.fileExists(atPath: c) {
+            let r = rangerCles(URL(fileURLWithPath: c)); if r != c { config.cles = r; saveConfig() }   // des clés retenues avant que Home ne les copie
+            puis(); return
+        }
         DispatchQueue.global(qos: .userInitiated).async {
             let u = Library.clesCandidates().first
             DispatchQueue.main.async {
                 if let u, self.config.cles == nil || !FileManager.default.fileExists(atPath: self.config.cles ?? "") {
-                    self.config.cles = u.path; self.saveConfig()
+                    self.config.cles = self.rangerCles(u); self.saveConfig()
                     let d = u.deletingLastPathComponent().lastPathComponent
-                    self.toast = "Clés trouvées dans \(["Downloads": "Téléchargements", "Desktop": "Bureau"][d] ?? d) : Home s'en servira"
+                    if d != "cles" { self.toast = "Clés trouvées dans \(["Downloads": "Téléchargements", "Desktop": "Bureau"][d] ?? d) : Home en garde une copie" }
                     log("Clés de la console trouvées : \(u.path)")
                 }
                 puis()
@@ -5739,7 +5760,7 @@ extension Library {
                     let p = NSOpenPanel(); p.canChooseFiles = true; p.canChooseDirectories = false; p.message = "Le fichier prod.keys de ta console"
                     p.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
                     return p.runModal() == .OK ? p.urls : nil
-                }, back: ici) { u in self.config.cles = u[0].path; self.saveConfig(); self.menu = nil; puis() } }),
+                }, back: ici) { u in self.config.cles = self.rangerCles(u[0]); self.saveConfig(); self.menu = nil; puis() } }),
             SalonMenuItem(label: config.cles == nil ? "Plus tard" : "Continuer", icon: "arrow.right.circle.fill", tint: .gray, action: { self.menu = nil; puis() }),
         ], hero: "key.fill", text: "Home s'en sert pour construire tes jeux Switch. Elles restent sur ce Mac.", back: { self.menu = nil; puis() })
     }

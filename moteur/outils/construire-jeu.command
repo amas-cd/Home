@@ -60,7 +60,7 @@ for f in "${UPD[@]}" "${DLC[@]}"; do [ -e "$f" ] || { echo "Fichier introuvable 
 LOG="$LOGD/construire-$SLUG.log"; exec > >(tee "$LOG") 2>&1
 caffeinate -d -i -s -w $$ &
 echo "===== $(date '+%d/%m %H:%M') : construction de $NOM avec $MOTEUR"
-KEYS=""; [ -z "$WORK" ] && for k in "$HOME_CLES" "$HOME/Downloads/ProdKeys/prod.keys" "$HOME/.switch/prod.keys" "$HOME/Downloads/prod.keys" "$H/prod.keys"; do [ -f "$k" ] && { KEYS="$k"; break; }; done
+KEYS=""; [ -z "$WORK" ] && for k in "$HOME_CLES" "$H/cles/prod.keys" "$HOME/Downloads/ProdKeys/prod.keys" "$HOME/.switch/prod.keys" "$HOME/Downloads/prod.keys" "$H/prod.keys"; do [ -f "$k" ] && { KEYS="$k"; break; }; done
 [ -z "$KEYS" ] && [ -z "$WORK" ] && case "$BASE" in *.nup) ;; *) echo "prod.keys introuvable (cherché dans Téléchargements/ProdKeys, ~/.switch, Téléchargements, $JX)"; fin 1;; esac
 if [ -n "$WORK" ]; then echo "depuis le dossier de construction : $WORK (aucun NSP, aucune clé)"; else echo "clés : ${KEYS:-aucune (NUP)}"; fi
 # un seul build à la fois : deux en même temps saturent la mémoire

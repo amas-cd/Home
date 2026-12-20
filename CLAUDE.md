@@ -82,6 +82,7 @@ Le dépôt est la source : on modifie le dépôt, puis `scripts/installer-local.
 | `~/Library/Application Support/Home/registre.json` | Les jeux construits par Home et comment les refaire |
 | `~/Library/Application Support/Home/mods/<title id>/` | Mods de code (ex. TOTK Online) |
 | `~/Library/Application Support/Home/sauvegardes/<title id>/` | Sauvegardes des jeux nxnative (`DM_SAVE`) |
+| `~/Library/Application Support/Home/cles/` | `prod.keys` et `title.keys` (**secrets**) : la copie que Home fait des clés trouvées ou choisies (`Library.rangerCles`), pour que le fichier d'origine puisse quitter Téléchargements |
 | `~/Library/Application Support/Home/serveurs/` | `totk-adresse.txt` (adresse du serveur TOTK Online), `totk-cle.pem` (**secret**), serveur SMO |
 | `~/Library/Application Support/Home/log/` | `salon.log` (journal de Home), journaux des serveurs, `diag/` (« Journaux pour Claude ») |
 | `~/Library/Application Support/Salon/` | Réglages de Home : `jeux.json` (struct `Config`), `media/`, `cache/`, `mods/`, `statistiques.json`, `durees.json`, `steamgriddb-api-key` (**secret**) |
