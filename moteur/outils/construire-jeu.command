@@ -111,7 +111,17 @@ else
   [ -x "$PY" ] || { PY=""; for c in "/Applications/NX Library.app" "/Applications/NXLibrary.app"; do
     for p in "$c/Contents/Resources/Runtime/python/bin/python3" "$c/Contents/Resources/python/bin/python3"; do [ -z "$PY" ] && [ -x "$p" ] && PY="$p"; done
     for t in "$c/Contents/Resources/Runtime/tools/bin" "$c/Contents/Resources/tools/bin" "$c/Contents/Resources/Runtime/bin"; do [ -z "$TOOLS" ] && [ -d "$t" ] && TOOLS="$t"; done; done; }
-  [ -z "$PY" ] && PY="$(command -v python3)"
+  # Sans environnement prêt, c'était le python3 de macOS (3.9) : le moteur demande Python 3.10 et ses modules, et s'arrêtait sur une erreur de syntaxe.
+  # Home prépare alors moteur/.venv lui-même, comme « Préparer ce Mac ».
+  MODULES='import sys; assert sys.version_info >= (3, 10); import lz4, capstone, fontTools, nsz, zbic'
+  if [ -z "$PY" ] || ! "$PY" -c "$MODULES" >/dev/null 2>&1; then
+    PYB=""; for p in /opt/homebrew/bin/python3.14 "$HOME/.homebrew/bin/python3.14" /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3.12; do [ -x "$p" ] && { PYB="$p"; break; }; done
+    [ -n "$PYB" ] || { echo "Pourquoi : Python 3.12 ou plus récent manque sur ce Mac. Lance « Préparer ce Mac » dans Home, puis recommence."; fin 1; }
+    echo "Environnement Python de nxnative ($("$PYB" -V 2>&1)) : installation, une minute…"
+    "$PYB" -m venv "$MOT/.venv" && "$MOT/.venv/bin/python3" -m pip install --quiet --disable-pip-version-check lz4 "capstone>=5,<6" fonttools nsz zbic 2>&1 | tail -3
+    PY="$MOT/.venv/bin/python3"
+    "$PY" -c "$MODULES" >/dev/null 2>&1 || { echo "Pourquoi : les modules Python de nxnative ne se sont pas installés (réseau coupé ?)."; fin 1; }
+  fi
   export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 PATH="${TOOLS:+$TOOLS:}$HOME/.homebrew/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.dotnet:$PATH"
   export TMPDIR="${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp/)}" LANG="${LANG:-en_US.UTF-8}"
   [ -f "$MOT/engine/scripts/build_ipa_from_nsp.py" ] || { echo "Moteur nxnative introuvable : $MOT/engine"; fin 1; }

@@ -69,7 +69,7 @@ else dit dotnet manque ".NET manque."
 # --- 3. Python de nxnative : un environnement à lui (moteur/.venv) avec les modules que sa documentation demande
 etape "Python" 3
 PYB=""; for p in /opt/homebrew/bin/python3.14 "$HOME/.homebrew/bin/python3.14" /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3.12; do [ -x "$p" ] && { PYB="$p"; break; }; done
-VPY="$MOT/.venv/bin/python3"; MODULES='import lz4, capstone, fontTools, nsz, zbic'
+VPY="$MOT/.venv/bin/python3"; MODULES='import sys; assert sys.version_info >= (3, 10); import lz4, capstone, fontTools, nsz, zbic'   # 3.10 : le python3 de macOS (3.9) a parfois les modules, mais le moteur ne tourne pas dessus
 if [ -z "$NX" ]; then [ -n "$ETAT" ] && echo "python=ignore"
 elif [ -x "$VPY" ] && "$VPY" -c "$MODULES" >/dev/null 2>&1; then dit python ok "Python de nxnative : prêt"
 elif [ ! -x "$VPY" ] && command -v python3 >/dev/null 2>&1 && python3 -c "$MODULES" >/dev/null 2>&1; then dit python ok "Python : celui de ce Mac a déjà les modules de nxnative ($(command -v python3))"

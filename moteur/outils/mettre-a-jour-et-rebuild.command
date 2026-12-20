@@ -9,7 +9,7 @@ GAMES=$JX; MOT="$HR/moteur"; LOGD="$HR/log"; CONS="$HR/constructions"; mkdir -p 
 exec > >(tee -a "$LOGD/mettre-a-jour.log") 2>&1
 echo; echo "===== $(date '+%d/%m %H:%M') : moteur + rebuild ====="
 caffeinate -d -i -s -w $$ &
-PY="$MOT/.venv/bin/python3"; [ -x "$PY" ] || PY="/Applications/NX Library.app/Contents/Resources/Runtime/python/bin/python3"; [ -x "$PY" ] || PY="$(command -v python3)"
+PY="$MOT/.venv/bin/python3"; [ -x "$PY" ] || PY="/Applications/NX Library.app/Contents/Resources/Runtime/python/bin/python3"; for p in /opt/homebrew/bin/python3.14 "$HOME/.homebrew/bin/python3.14" /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3.12; do [ -x "$PY" ] || PY="$p"; done; [ -x "$PY" ] || PY="$(command -v python3)"
 STATUS=()
 
 echo; echo "== moteur : mise à jour vers le dernier nxnative"
