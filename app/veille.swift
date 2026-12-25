@@ -1,12 +1,13 @@
 // Home (en arrière-plan) : lancé à l'ouverture de session (LaunchAgent fr.anas.home.veille), invisible. Quand une manette se connecte
 // (Bluetooth ou USB : un appareil HID manette / joystick), il ouvre Home s'il n'est pas déjà ouvert, seulement si quelqu'un est devant le
-// Mac (écran allumé, session déverrouillée ; juste après un réveil, il faut presser un bouton). Désactivé par le fichier
+// Mac (écran allumé, session déverrouillée ; juste après un réveil, il faut presser un bouton) et si aucun jeu n'est devant. Désactivé par le fichier
 // ~/Library/Application Support/Salon/veille-off (Home → Menu → Avancé).
 import AppKit
 import IOKit.hid
 
 let debut = Date()
 var dernier = Date.distantPast
+var attente = Date.distantPast   // une manette est apparue juste après un réveil : Home attend une pression pour s'ouvrir
 
 /// Secondes depuis le dernier réveil du Mac, réveils d'entretien compris (ceux où l'écran reste éteint)
 func depuisReveil() -> TimeInterval {
@@ -21,19 +22,29 @@ func present() -> Bool {
     return d["CGSSessionScreenIsLocked"] as? Bool != true && d["kCGSSessionOnConsoleKey"] as? Bool != false
 }
 
+/// Un jeu ou un émulateur est devant : les jeux que Home connaît, et toute app que son éditeur range dans les jeux (Dolphin…).
+/// On y joue sans Home : brancher la manette ou presser un bouton ne doit pas ouvrir Home par-dessus.
+func jeuDevant() -> Bool {
+    guard let a = NSWorkspace.shared.frontmostApplication else { return false }
+    if let id = a.bundleIdentifier, ["org.nxnative.", "org.macnativegames.", "com.zagrios.obelisk.game."].contains(where: { id.hasPrefix($0) }) { return true }
+    let cat = a.bundleURL.flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String } ?? ""
+    return cat.contains("games")
+}
 /// `appui` : un bouton vient d'être pressé. Sinon c'est une manette qui apparaît, ce qui ne prouve pas que quelqu'un est là :
 /// la nuit, le Mac se réveille seul toutes les 15 minutes environ pour son entretien, une manette branchée réapparaît à chaque fois,
 /// et Home s'ouvrait pendant qu'on dormait. Dans les 90 s qui suivent un réveil, seule une vraie pression ouvre Home.
+/// Une pression ne sert qu'à ça : confirmer une manette apparue au réveil. Hors de ce cas elle n'ouvre rien, sinon Home, une fois
+/// quitté, revenait à chaque bouton pressé (en jouant dans une autre app, ou juste après l'avoir fermé).
 func ouvrirHome(appui: Bool) {
     // les manettes déjà branchées au démarrage arrivent dans les premières secondes : pas d'ouverture pour elles
     guard Date().timeIntervalSince(debut) > 4, Date().timeIntervalSince(dernier) > 8 else { return }
-    guard present(), appui || depuisReveil() > 90 else { return }
+    guard present() else { return }
+    if appui { guard Date().timeIntervalSince(attente) < 120 else { return } }
+    else if depuisReveil() <= 90 { attente = Date(); return }
     if FileManager.default.fileExists(atPath: NSHomeDirectory() + "/Library/Application Support/Salon/veille-off") { return }
     if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleIdentifier == "fr.anas.salon" }) { return }
-    // un jeu lancé sans Home (Finder, Terminal) est devant : chaque bouton pressé en jouant rouvrait Home par-dessus la partie
-    if let devant = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-       ["org.nxnative.", "org.macnativegames.", "com.zagrios.obelisk.game."].contains(where: { devant.hasPrefix($0) }) { return }
-    dernier = Date()
+    if jeuDevant() { return }
+    dernier = Date(); attente = .distantPast
     let c = NSWorkspace.OpenConfiguration(); c.activates = true
     NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/Home.app"), configuration: c) { _, _ in }
 }
